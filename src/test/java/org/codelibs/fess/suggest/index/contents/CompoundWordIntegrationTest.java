@@ -21,6 +21,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -67,13 +69,15 @@ public class CompoundWordIntegrationTest {
 
     private static SuggestTestServer server;
 
+    private static SuggestSettings settings;
+
     private static SuggestAnalyzer analyzer;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
         server = SuggestTestServer.start("CompoundWordIntegrationTest");
         server.runner().ensureYellow();
-        final SuggestSettings settings = Suggester.builder().build(server.client(), "compoundWordTest").settings();
+        settings = Suggester.builder().build(server.client(), "compoundWordTest").settings();
         analyzer = SuggestUtil.createDefaultAnalyzer(server.client(), settings);
     }
 
@@ -255,6 +259,45 @@ public class CompoundWordIntegrationTest {
         assertTrue(parser.getDegradedChunkCount(CompoundDegradation.NO_PART_OF_SPEECH) >= 1);
         assertEquals(0, parser.getDegradedChunkCount(CompoundDegradation.STAGE_UNAVAILABLE));
         assertEquals(0, parser.getCompoundWordCount());
+    }
+
+    @Test
+    public void test_compoundWordWithoutReadingDoesNotUseTheAnalyzerConverterAndKeepsTheReadings() throws Exception {
+        // The default converters of Suggester: the reading converter has an AnalyzerConverter, which sends analysis requests.
+        final ReadingConverter defaultReadingConverter = SuggestUtil.createDefaultReadingConverter(server.client(), settings);
+        defaultReadingConverter.init();
+        final List<String> readingConverterInputs = new ArrayList<>();
+        final ReadingConverter recordingReadingConverter = new ReadingConverter() {
+            @Override
+            public void init() {
+            }
+
+            @Override
+            public List<String> convert(final String text, final String field, final String... langs) throws IOException {
+                readingConverterInputs.add(text);
+                return defaultReadingConverter.convert(text, field, langs);
+            }
+        };
+        final ReadingConverter contentsReadingConverter = SuggestUtil.createDefaultContentsReadingConverter(server.client(), settings);
+        contentsReadingConverter.init();
+        final Map<String, Object> document = new HashMap<>();
+        document.put("content", "sgxcfg.ini と admin/badword");
+        document.put(LANG_FIELD_NAME, "ja");
+
+        final List<SuggestItem> items = new DefaultContentsParser().parseDocument(document, FIELDS, TAG_FIELD_NAMES, ROLE_FIELD_NAME,
+                LANG_FIELD_NAME, recordingReadingConverter, contentsReadingConverter, createNormalizer(), analyzer);
+
+        for (final String surface : List.of("sgxcfg.ini", "admin/badword")) {
+            final SuggestItem compoundItem = items.stream()
+                    .filter(item -> surface.equals(item.getText()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("compound word is generated: " + surface + " in " + texts(items)));
+            assertFalse(readingConverterInputs.toString(), readingConverterInputs.contains(surface));
+            // The same readings as the ones converted from the surface by the default reading converter, plus the surface.
+            final List<String> expected = new ArrayList<>(defaultReadingConverter.convert(surface, "content", "ja"));
+            expected.add(surface);
+            assertEquals(expected, Arrays.asList(compoundItem.getReadings()[0]));
+        }
     }
 
     private List<SuggestItem> parse(final DefaultContentsParser parser, final String text) throws IOException {

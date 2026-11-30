@@ -850,7 +850,7 @@ public class DefaultContentsParserCompoundWordTest {
     }
 
     @Test
-    public void test_item_noReadingAtAllUsesReadingConverterOfTheSurface() throws Exception {
+    public void test_item_noReadingAtAllUsesLowerCasedSurfaceWithoutReadingConverter() throws Exception {
         final StubAnalyzer analyzer = StubAnalyzer.fixed("ChatGPTiPhone", tokenWithoutReading("ChatGPT", 0, 7, "名詞-一般"),
                 tokenWithoutReading("iPhone", 7, 13, "名詞-一般"));
         final RecordingReadingConverter readingConverter = new RecordingReadingConverter("R:");
@@ -861,7 +861,48 @@ public class DefaultContentsParserCompoundWordTest {
 
         final SuggestItem compound = items.get(items.size() - 1);
         assertEquals("chatgptiphone", compound.getText());
-        assertEquals(List.of("R:chatgptiphone", "chatgptiphone"), Arrays.asList(compound.getReadings()[0]));
+        // The reading converter (an AnalyzerConverter by default, which sends analysis requests) is not used.
+        assertTrue(readingConverter.inputs.isEmpty());
+        assertTrue(contentsReadingConverter.inputs.contains("chatgptiphone"));
+        assertEquals(List.of("C:chatgptiphone", "chatgptiphone"), Arrays.asList(compound.getReadings()[0]));
+    }
+
+    @Test
+    public void test_item_noReadingAtAllDoesNotCallTheAnalyzerConverterAndKeepsTheReadings() throws Exception {
+        // sgxcfg.ini: the tokenizer gives no reading to any token, and the symbol is a 名詞-サ変接続 token.
+        final StubAnalyzer analyzer = StubAnalyzer.fixed("sgxcfg.ini", tokenWithoutReading("sgxcfg", 0, 6, "名詞-一般"),
+                tokenWithoutReading(".", 6, 7, "名詞-サ変接続"), tokenWithoutReading("ini", 7, 10, "名詞-一般"));
+        final AtomicInteger analyzerCalls = new AtomicInteger();
+        final ReadingConverter readingConverter = defaultReadingConverter(analyzerCalls);
+        final ReadingConverter contentsReadingConverter = readingConverter();
+        final Map<String, Object> document = document("sgxcfg.ini");
+
+        final List<SuggestItem> items = new DefaultContentsParser().parseDocument(document, new String[] { FIELD }, new String[0], "role",
+                "lang", readingConverter, contentsReadingConverter, new NormalizerChain(), analyzer);
+
+        assertEquals(0, analyzerCalls.get());
+        final SuggestItem compound = items.stream().filter(item -> "sgxcfg.ini".equals(item.getText())).findFirst().get();
+        // The readings are the same as the ones given before by the default reading converter of the surface, whose
+        // AnalyzerConverter gives the surface for this word, plus the surface.
+        final List<String> previousReadings =
+                new ArrayList<>(defaultReadingConverter(new AtomicInteger()).convert("sgxcfg.ini", FIELD, LANG));
+        previousReadings.add("sgxcfg.ini");
+        assertEquals(previousReadings, Arrays.asList(compound.getReadings()[0]));
+        assertEquals(List.of("sgxcfg.ini", "sgxcfg.ini"), previousReadings);
+    }
+
+    @Test
+    public void test_item_readingOfKanjiRunIsNotChangedByTheReadingConverter() throws Exception {
+        final StubAnalyzer analyzer = StubAnalyzer.fixed("健康診断", tok("健康", 0, 2, "名詞-形容動詞語幹", "ケンコウ"), tok("診断", 2, 4, "名詞-サ変接続", "シンダン"));
+        final AtomicInteger analyzerCalls = new AtomicInteger();
+
+        final List<SuggestItem> items = new DefaultContentsParser().parseDocument(document("健康診断"), new String[] { FIELD }, new String[0],
+                "role", "lang", defaultReadingConverter(analyzerCalls), readingConverter(), new NormalizerChain(), analyzer);
+
+        assertEquals(0, analyzerCalls.get());
+        final SuggestItem compound = items.get(items.size() - 1);
+        assertEquals("健康診断", compound.getText());
+        assertEquals(List.of("ケンコウシンダン", "kennkousinndann", "kennkoushinndann", "健康診断"), Arrays.asList(compound.getReadings()[0]));
     }
 
     @Test
@@ -1756,6 +1797,28 @@ public class DefaultContentsParserCompoundWordTest {
 
     private static ReadingConverter readingConverter() throws IOException {
         final ReadingConverterChain chain = new ReadingConverterChain();
+        chain.addConverter(new KatakanaToAlphabetConverter());
+        chain.init();
+        return chain;
+    }
+
+    /**
+     * The same chain as the default reading converter ({@link SuggestUtil#createDefaultReadingConverter}), whose AnalyzerConverter is
+     * replaced by a converter that counts the calls and returns the text, as the analyzer does for a word without reading.
+     */
+    private static ReadingConverter defaultReadingConverter(final AtomicInteger analyzerCalls) throws IOException {
+        final ReadingConverterChain chain = new ReadingConverterChain();
+        chain.addConverter(new ReadingConverter() {
+            @Override
+            public void init() {
+            }
+
+            @Override
+            public List<String> convert(final String text, final String field, final String... lang) {
+                analyzerCalls.incrementAndGet();
+                return new ArrayList<>(List.of(text));
+            }
+        });
         chain.addConverter(new KatakanaToAlphabetConverter());
         chain.init();
         return chain;
