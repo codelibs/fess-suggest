@@ -229,6 +229,22 @@ SuggestSettings settings = SuggestSettingsBuilder.builder()
     .build();
 ```
 
+### System Properties
+
+`DefaultContentsParser` reads these JVM system properties when it is created. See its Javadoc for the exact rules.
+
+| Property | Default | Description |
+|----------|---------|-------------|
+| `fess.suggest.compound.enabled` | `true` | Add a candidate for each run of adjacent nouns (compound word) found from the part of speech of the tokenizer |
+| `fess.suggest.compound.max.tokens` | `5` | Maximum number of tokens in a compound word (at least 2) |
+| `fess.suggest.compound.max.length` | `20` | Maximum number of characters in a compound word (capped at 30) |
+| `fess.suggest.compound.break.chars` | ASCII, full-width and Japanese brackets | Characters that break a run; a token containing one is never part of a compound word (empty: none) |
+| `fess.suggest.compound.break.tokens` | `ら` | Comma-separated token surfaces that break a run (exact, case-sensitive match; empty: none) |
+| `fess.suggest.fragment.filter.enabled` | `true` | Exclude meaningless fragments (sokuon/long-vowel-only or symbol-only words; single ASCII letters, digits and kana for `ja` or no language) |
+| `fess.suggest.fragment.inflection.enabled` | `true` | Exclude inflected adjective forms that are not words (`なかっ`, `大き`); independent of the filter flag |
+| `fess.suggest.fragment.latin.short.enabled` | `false` | Also exclude 2-character ASCII words (only with the filter enabled) |
+| `fess.suggest.fragment.single.han.enabled` | `false` | Also exclude a single han character (only with the filter enabled) |
+
 ### Request Parameters
 
 ```java
