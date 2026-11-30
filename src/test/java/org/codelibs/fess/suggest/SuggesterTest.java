@@ -258,6 +258,24 @@ public class SuggesterTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void test_romajiQueryWithDoubleNBeforeVowel() throws Exception {
+        SuggestSettings settings = suggester.settings();
+        String field = settings.array().get(SuggestSettings.DefaultKeys.SUPPORTED_FIELDS)[0];
+
+        Map<String, Object> document = new HashMap<>();
+        document.put(field, "案内を見た。");
+        suggester.indexer().indexFromDocument(new Map[] { document });
+        suggester.refresh();
+
+        // The reading is stored with nnn (annnai); a query with nn before the vowel matches it too.
+        for (final String query : new String[] { "annai", "annnai", "anna", "annai " }) {
+            final List<String> words = suggester.suggest().setQuery(query).execute().getResponse().getWords();
+            assertTrue(query + ": " + words, words.contains("案内"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void test_indexFromDocumentEn() throws Exception {
         SuggestSettings settings = suggester.settings();
         String field = settings.array().get(SuggestSettings.DefaultKeys.SUPPORTED_FIELDS)[0];

@@ -222,9 +222,21 @@ public class SuggestRequestQueryBuildingTest {
     }
 
     @Test
-    public void test_buildQuery_ambiguousOrDoubledNIsNotChanged() {
-        // A single n before a vowel or y can be a syllable of the n row (kani is not kanni), and nn is already the stored form.
-        for (final String query : List.of("kani", "kenyuu", "shinndann", "kennkou", "minna", "n", "nn")) {
+    public void test_buildQuery_doubleNBeforeVowelIsAlsoQueriedAsTripleN() {
+        // 案内 is stored as annnai, みんな as minnna, 女 as onnna: the syllabic n is nn and the n row follows.
+        assertEquals(List.of("annai", "annnai"), readingsOf(request.buildQuery("annai", Collections.emptyList()), 0));
+        assertEquals(List.of("minna", "minnna"), readingsOf(request.buildQuery("minna", Collections.emptyList()), 0));
+        assertEquals(List.of("onna", "onnna"), readingsOf(request.buildQuery("onna", Collections.emptyList()), 0));
+        // Both rules in one word: konnnichiha (こんにちは) and kenkou.
+        assertEquals(List.of("konnichiha", "konnnichiha"), readingsOf(request.buildQuery("konnichiha", Collections.emptyList()), 0));
+        assertEquals(List.of("kenkounani", "kennkounani"), readingsOf(request.buildQuery("kenkounani", Collections.emptyList()), 0));
+    }
+
+    @Test
+    public void test_buildQuery_ambiguousOrStoredNIsNotChanged() {
+        // A single n before a vowel or y can be a syllable of the n row (kani is not kanni); nn before a consonant or at the end,
+        // and nnn, are already the stored form.
+        for (final String query : List.of("kani", "kenyuu", "shinndann", "kennkou", "minnna", "n", "nn")) {
             assertEquals(query, List.of(query), readingsOf(request.buildQuery(query, Collections.emptyList()), 0));
         }
         // Readings that are not romaji are not changed.

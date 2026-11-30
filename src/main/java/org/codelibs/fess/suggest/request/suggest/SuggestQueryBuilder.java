@@ -52,6 +52,9 @@ public class SuggestQueryBuilder {
     /** A single n at the end of a reading (shindan). */
     private static final Pattern SINGLE_N_AT_END_PATTERN = Pattern.compile("(?<!n)n$");
 
+    /** A double n before a vowel, the syllabic n followed by the n row (annai, minna). */
+    private static final Pattern DOUBLE_N_BEFORE_VOWEL_PATTERN = Pattern.compile("(?<!n)nn(?=[aiueo])");
+
     private final ReadingConverter readingConverter;
     private final Normalizer normalizer;
     private final List<String> languages;
@@ -137,8 +140,10 @@ public class SuggestQueryBuilder {
      * Adds the readings in which a single n of the romaji readings is written as nn. The romaji readings of the suggest index write
      * the syllabic n (ン) as nn ({@code 健康} is {@code kennkou}), so a query with a single n ({@code kenkou}, {@code shindan})
      * would not match them. One reading is added for each romaji reading that has a single n before a consonant other than n and y,
-     * or, for a term query, at the end: a single n at the end of a prefix query already matches nn. A single n before a vowel or y
-     * is not changed, because it is ambiguous ({@code kani} is not {@code kanni}). The given readings are kept as they are.
+     * or, for a term query, at the end: a single n at the end of a prefix query already matches nn. For the same reason the syllabic
+     * n before the n row is stored as nnn ({@code 案内} is {@code annnai}), so a double n before a vowel ({@code annai},
+     * {@code minna}) is also written as nnn. A single n before a vowel or y is not changed, because it is ambiguous ({@code kani} is
+     * not {@code kanni}). The given readings are kept as they are.
      * @param readingList The readings of a word of the query.
      * @param prefix True if the readings are used for a prefix query.
      * @return The readings with the added ones.
@@ -153,6 +158,7 @@ public class SuggestQueryBuilder {
             if (!prefix) {
                 doubled = SINGLE_N_AT_END_PATTERN.matcher(doubled).replaceAll("nn");
             }
+            doubled = DOUBLE_N_BEFORE_VOWEL_PATTERN.matcher(doubled).replaceAll("nnn");
             if (!readings.contains(doubled)) {
                 readings.add(doubled);
             }
