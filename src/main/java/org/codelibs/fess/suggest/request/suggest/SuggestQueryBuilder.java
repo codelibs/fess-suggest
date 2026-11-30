@@ -18,6 +18,7 @@ package org.codelibs.fess.suggest.request.suggest;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import org.codelibs.fess.suggest.constants.FieldNames;
 import org.codelibs.fess.suggest.converter.ReadingConverter;
@@ -41,6 +42,15 @@ import org.codelibs.fesen.opensearch.index.query.functionscore.WeightBuilder;
  * including reading conversion, normalization, and function score query construction.</p>
  */
 public class SuggestQueryBuilder {
+
+    /** A romaji reading: ASCII lower-case letters only. */
+    private static final Pattern ROMAJI_READING_PATTERN = Pattern.compile("[a-z]+");
+
+    /** A single n before a consonant other than n and y (kenkou, shindan). */
+    private static final Pattern SINGLE_N_BEFORE_CONSONANT_PATTERN = Pattern.compile("(?<!n)n(?=[b-df-hj-mp-tv-xz])");
+
+    /** A single n at the end of a reading (shindan). */
+    private static final Pattern SINGLE_N_AT_END_PATTERN = Pattern.compile("(?<!n)n$");
 
     private final ReadingConverter readingConverter;
     private final Normalizer normalizer;
@@ -99,11 +109,13 @@ public class SuggestQueryBuilder {
                         readingList = readingConverter.convert(query, "", langsArray);
                     }
 
+                    final boolean prefix = i + 1 == queries.length && prefixQuery;
+                    final List<String> readings = addDoubledNReadings(readingList, prefix);
                     final BoolQueryBuilder readingQueryBuilder = QueryBuilders.boolQuery().minimumShouldMatch(1);
-                    final int readingNum = readingList.size();
+                    final int readingNum = readings.size();
                     for (int readingCount = 0; readingCount < readingNum; readingCount++) {
-                        final String reading = readingList.get(readingCount);
-                        if (i + 1 == queries.length && prefixQuery) {
+                        final String reading = readings.get(readingCount);
+                        if (prefix) {
                             readingQueryBuilder.should(QueryBuilders.prefixQuery(fieldName, reading));
                         } else {
                             readingQueryBuilder.should(QueryBuilders.termQuery(fieldName, reading));
@@ -119,6 +131,33 @@ public class SuggestQueryBuilder {
         } catch (final IOException e) {
             throw new SuggesterException("Failed to create queryString.", e);
         }
+    }
+
+    /**
+     * Adds the readings in which a single n of the romaji readings is written as nn. The romaji readings of the suggest index write
+     * the syllabic n (ン) as nn ({@code 健康} is {@code kennkou}), so a query with a single n ({@code kenkou}, {@code shindan})
+     * would not match them. One reading is added for each romaji reading that has a single n before a consonant other than n and y,
+     * or, for a term query, at the end: a single n at the end of a prefix query already matches nn. A single n before a vowel or y
+     * is not changed, because it is ambiguous ({@code kani} is not {@code kanni}). The given readings are kept as they are.
+     * @param readingList The readings of a word of the query.
+     * @param prefix True if the readings are used for a prefix query.
+     * @return The readings with the added ones.
+     */
+    List<String> addDoubledNReadings(final List<String> readingList, final boolean prefix) {
+        final List<String> readings = new ArrayList<>(readingList);
+        for (final String reading : readingList) {
+            if (reading == null || !ROMAJI_READING_PATTERN.matcher(reading).matches()) {
+                continue;
+            }
+            String doubled = SINGLE_N_BEFORE_CONSONANT_PATTERN.matcher(reading).replaceAll("nn");
+            if (!prefix) {
+                doubled = SINGLE_N_AT_END_PATTERN.matcher(doubled).replaceAll("nn");
+            }
+            if (!readings.contains(doubled)) {
+                readings.add(doubled);
+            }
+        }
+        return readings;
     }
 
     /**
