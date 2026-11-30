@@ -684,6 +684,35 @@ public class SuggesterTest {
     }
 
     @Test
+    public void test_getNum_elevateWordIsNotADocumentWord() throws Exception {
+        // before() deletes all words before the elevate word settings, so it can leave the elevate words of an earlier test
+        suggester.indexer().deleteAll();
+        suggester.refresh();
+        assertEquals(0, suggester.getAllWordsNum());
+
+        suggester.indexer().index(getItemSet1());
+        suggester.indexer()
+                .addElevateWord(new ElevateWord("elevated", 2.0f, Collections.singletonList("elevated"),
+                        Collections.singletonList("content"), null, null), true);
+        suggester.refresh();
+
+        assertEquals(3, suggester.getAllWordsNum());
+        assertEquals(2, suggester.getDocumentWordsNum());
+        assertEquals(1, suggester.getQueryWordsNum());
+
+        // the delete of all words puts the elevate words back: no document word is left
+        suggester.indexer().deleteAll();
+        suggester.refresh();
+        assertEquals(1, suggester.getAllWordsNum());
+        assertEquals(0, suggester.getDocumentWordsNum());
+        assertEquals(0, suggester.getQueryWordsNum());
+
+        // before() restores the elevate words of the settings when it deletes all words
+        suggester.indexer().deleteElevateWord("elevated", true);
+        suggester.refresh();
+    }
+
+    @Test
     public void test_deleteAllWords() throws Exception {
         SuggestItem[] items = getItemSet1();
         suggester.indexer().index(items);
