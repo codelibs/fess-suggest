@@ -196,6 +196,73 @@ public class SuggestRequestQueryBuildingTest {
         assertTrue("Should contain Japanese text", queryString.contains("エンジン"));
     }
 
+    @Test
+    public void test_buildQuery_singleNBeforeConsonantIsAlsoQueriedAsDoubleN() {
+        // 健康 is stored as kennkou, 診断 as shinndann.
+        assertEquals(List.of("kenkou", "kennkou"), readingsOf(request.buildQuery("kenkou", Collections.emptyList()), 0));
+        assertEquals(List.of("denwa", "dennwa"), readingsOf(request.buildQuery("denwa", Collections.emptyList()), 0));
+        assertEquals(List.of("shinkansen", "shinnkannsen"), readingsOf(request.buildQuery("shinkansen", Collections.emptyList()), 0));
+    }
+
+    @Test
+    public void test_buildQuery_singleNAtTheEndIsDoubledOnlyForTermQuery() {
+        // A prefix query: shinndan is a prefix of shinndann, so the n at the end is kept.
+        final QueryBuilder prefixQuery = request.buildQuery("shindan", Collections.emptyList());
+        assertEquals(List.of("shindan", "shinndan"), readingsOf(prefixQuery, 0));
+        assertTrue(shouldClausesOf(prefixQuery, 0).stream().allMatch(q -> q instanceof PrefixQueryBuilder));
+
+        // A term query (a trailing space, or a word before the last one) needs the whole reading.
+        final QueryBuilder termQuery = request.buildQuery("shindan ", Collections.emptyList());
+        assertEquals(List.of("shindan", "shinndann"), readingsOf(termQuery, 0));
+        assertTrue(shouldClausesOf(termQuery, 0).stream().allMatch(q -> q instanceof TermQueryBuilder));
+
+        final QueryBuilder twoWords = request.buildQuery("kenkou shindan", Collections.emptyList());
+        assertEquals(List.of("kenkou", "kennkou"), readingsOf(twoWords, 0));
+        assertEquals(List.of("shindan", "shinndan"), readingsOf(twoWords, 1));
+    }
+
+    @Test
+    public void test_buildQuery_doubleNBeforeVowelIsAlsoQueriedAsTripleN() {
+        // 案内 is stored as annnai, みんな as minnna, 女 as onnna: the syllabic n is nn and the n row follows.
+        assertEquals(List.of("annai", "annnai"), readingsOf(request.buildQuery("annai", Collections.emptyList()), 0));
+        assertEquals(List.of("minna", "minnna"), readingsOf(request.buildQuery("minna", Collections.emptyList()), 0));
+        assertEquals(List.of("onna", "onnna"), readingsOf(request.buildQuery("onna", Collections.emptyList()), 0));
+        // Both rules in one word: konnnichiha (こんにちは) and kenkou.
+        assertEquals(List.of("konnichiha", "konnnichiha"), readingsOf(request.buildQuery("konnichiha", Collections.emptyList()), 0));
+        assertEquals(List.of("kenkounani", "kennkounani"), readingsOf(request.buildQuery("kenkounani", Collections.emptyList()), 0));
+    }
+
+    @Test
+    public void test_buildQuery_ambiguousOrStoredNIsNotChanged() {
+        // A single n before a vowel or y can be a syllable of the n row (kani is not kanni); nn before a consonant or at the end,
+        // and nnn, are already the stored form.
+        for (final String query : List.of("kani", "kenyuu", "shinndann", "kennkou", "minnna", "n", "nn")) {
+            assertEquals(query, List.of(query), readingsOf(request.buildQuery(query, Collections.emptyList()), 0));
+        }
+        // Readings that are not romaji are not changed.
+        for (final String query : List.of("検索", "けんこう", "Kenkou", "x-ken1")) {
+            assertEquals(query, List.of(query), readingsOf(request.buildQuery(query, Collections.emptyList()), 0));
+        }
+    }
+
+    @Test
+    public void test_buildQuery_doubledNIsAddedForEachRomajiReading() {
+        request.setReadingConverter(new ReadingConverter() {
+            @Override
+            public void init() throws IOException {
+            }
+
+            @Override
+            public List<String> convert(final String text, final String field, final String... langs) throws IOException {
+                return new ArrayList<>(List.of(text, "sindan", "shinndan"));
+            }
+        });
+
+        // The readings of the converter are kept, a doubled one is added for each of them, and shinndan is not added twice.
+        assertEquals(List.of("shindan", "sindan", "shinndan", "sinndan"),
+                readingsOf(request.buildQuery("shindan", Collections.emptyList()), 0));
+    }
+
     // ============================================================
     // Tests for buildFilterQuery method
     // ============================================================
@@ -435,6 +502,24 @@ public class SuggestRequestQueryBuildingTest {
     // ============================================================
     // Helper class to expose methods for testing
     // ============================================================
+
+    /** The should clauses of the reading query of the word at the index. */
+    private static List<QueryBuilder> shouldClausesOf(final QueryBuilder query, final int wordIndex) {
+        return ((BoolQueryBuilder) ((BoolQueryBuilder) query).must().get(wordIndex)).should();
+    }
+
+    /** The readings queried for the word at the index. */
+    private static List<String> readingsOf(final QueryBuilder query, final int wordIndex) {
+        final List<String> readings = new ArrayList<>();
+        for (final QueryBuilder clause : shouldClausesOf(query, wordIndex)) {
+            if (clause instanceof PrefixQueryBuilder) {
+                readings.add(((PrefixQueryBuilder) clause).value());
+            } else {
+                readings.add(((TermQueryBuilder) clause).value().toString());
+            }
+        }
+        return readings;
+    }
 
     /**
      * Testable wrapper that delegates to SuggestQueryBuilder and SuggestResponseCreator.

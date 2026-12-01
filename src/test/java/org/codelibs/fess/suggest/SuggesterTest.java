@@ -236,6 +236,46 @@ public class SuggesterTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void test_romajiQueryWithSingleN() throws Exception {
+        SuggestSettings settings = suggester.settings();
+        String field = settings.array().get(SuggestSettings.DefaultKeys.SUPPORTED_FIELDS)[0];
+
+        Map<String, Object> document = new HashMap<>();
+        document.put(field, "健康診断を受けた。診断の結果");
+        suggester.indexer().indexFromDocument(new Map[] { document });
+        suggester.refresh();
+
+        // The readings are stored with nn (kennkou, shinndann); a query with a single n before a consonant matches them too.
+        for (final String query : new String[] { "kenkou", "kennkou", "kenkoushin", "kenk" }) {
+            final List<String> words = suggester.suggest().setQuery(query).execute().getResponse().getWords();
+            assertTrue(query + ": " + words, words.contains("健康診断"));
+        }
+        for (final String query : new String[] { "shindan", "shinndann", "shindan " }) {
+            final List<String> words = suggester.suggest().setQuery(query).execute().getResponse().getWords();
+            assertTrue(query + ": " + words, words.contains("診断"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void test_romajiQueryWithDoubleNBeforeVowel() throws Exception {
+        SuggestSettings settings = suggester.settings();
+        String field = settings.array().get(SuggestSettings.DefaultKeys.SUPPORTED_FIELDS)[0];
+
+        Map<String, Object> document = new HashMap<>();
+        document.put(field, "案内を見た。");
+        suggester.indexer().indexFromDocument(new Map[] { document });
+        suggester.refresh();
+
+        // The reading is stored with nnn (annnai); a query with nn before the vowel matches it too.
+        for (final String query : new String[] { "annai", "annnai", "anna", "annai " }) {
+            final List<String> words = suggester.suggest().setQuery(query).execute().getResponse().getWords();
+            assertTrue(query + ": " + words, words.contains("案内"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void test_indexFromDocumentEn() throws Exception {
         SuggestSettings settings = suggester.settings();
         String field = settings.array().get(SuggestSettings.DefaultKeys.SUPPORTED_FIELDS)[0];
