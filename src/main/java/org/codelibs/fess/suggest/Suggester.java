@@ -34,6 +34,7 @@ import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.suggest.analysis.SuggestAnalyzer;
 import org.codelibs.fess.suggest.constants.FieldNames;
 import org.codelibs.fess.suggest.converter.ReadingConverter;
+import org.codelibs.fess.suggest.entity.SuggestItem;
 import org.codelibs.fess.suggest.exception.SuggesterException;
 import org.codelibs.fess.suggest.index.SuggestIndexer;
 import org.codelibs.fess.suggest.normalizer.Normalizer;
@@ -492,19 +493,20 @@ public class Suggester {
     }
 
     /**
-     * Returns the number of document words in the suggestion index.
+     * Returns the number of document words in the suggestion index: the items of the document kind.
+     * An elevate word is stored with a document frequency of 1 but is of the user kind, so it is not counted.
      * @return The number of document words.
      */
     public long getDocumentWordsNum() {
-        return getNum(QueryBuilders.rangeQuery(FieldNames.DOC_FREQ).gte(1));
+        return getNum(QueryBuilders.termQuery(FieldNames.KINDS, SuggestItem.Kind.DOCUMENT.toString()));
     }
 
     /**
-     * Returns the number of query words in the suggestion index.
+     * Returns the number of query words in the suggestion index: the items of the query kind.
      * @return The number of query words.
      */
     public long getQueryWordsNum() {
-        return getNum(QueryBuilders.rangeQuery(FieldNames.QUERY_FREQ).gte(1));
+        return getNum(QueryBuilders.termQuery(FieldNames.KINDS, SuggestItem.Kind.QUERY.toString()));
     }
 
     private long getNum(final QueryBuilder queryBuilder) {
