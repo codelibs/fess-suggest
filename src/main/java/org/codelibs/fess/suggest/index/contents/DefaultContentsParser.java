@@ -1098,21 +1098,22 @@ public class DefaultContentsParser implements ContentsParser {
 
     /**
      * Joins the readings of the tokens as katakana. A token without reading is replaced by its lower-cased surface.
-     * @return The joined reading, or null if no token has a reading
+     * When no token has a reading (for example {@code sgxcfg.ini}), the result is the lower-cased surface, not null: the reading of
+     * the compound word is not converted from the surface by the reading converter, which sends analysis requests for every
+     * occurrence of the word, because the tokenizer has already found no reading for it.
+     * @return The joined reading
      */
     private String joinReadings(final List<AnalyzeToken> run) {
         final StringBuilder reading = new StringBuilder();
-        boolean hasReading = false;
         for (final AnalyzeToken token : run) {
             final Object tokenReading = token.getAttributes() == null ? null : token.getAttributes().get(READING_ATTRIBUTE);
             if (tokenReading instanceof String && !((String) tokenReading).isEmpty()) {
                 reading.append((String) tokenReading);
-                hasReading = true;
             } else {
                 reading.append(token.getTerm().toLowerCase(Locale.ROOT));
             }
         }
-        return hasReading ? reading.toString() : null;
+        return reading.toString();
     }
 
     /**
@@ -1123,7 +1124,7 @@ public class DefaultContentsParser implements ContentsParser {
         /** The lower-cased surface. */
         final String surface;
 
-        /** The joined readings of the tokens, or null if no token has a reading. */
+        /** The joined readings of the tokens. */
         final String reading;
 
         CompoundWord(final String surface, final String reading) {
