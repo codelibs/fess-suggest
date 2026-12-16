@@ -19,20 +19,37 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import com.sun.net.httpserver.HttpServer;
 
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.constants.FieldNames;
 import org.codelibs.fess.suggest.constants.SuggestConstants;
 import org.codelibs.fess.suggest.entity.SuggestItem;
+import org.codelibs.fess.suggest.exception.SuggestIndexException;
 import org.codelibs.fess.suggest.SuggestTestServer;
 import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.codelibs.fesen.client.HttpClient;
 import org.codelibs.fesen.opensearch.action.get.GetResponse;
+import org.codelibs.fesen.opensearch.common.settings.Settings;
 import org.codelibs.fesen.opensearch.common.unit.TimeValue;
 import org.codelibs.fesen.opensearch.index.query.QueryBuilders;
+import org.codelibs.fesen.opensearch.transport.client.Client;
 
 public class SuggestIndexWriterTest {
     private static final String TEST_ID = "SuggestIndexWriterTest";
@@ -396,5 +413,137 @@ public class SuggestIndexWriterTest {
 
         assertNotNull(mergedItems);
         assertEquals(3, mergedItems.length);
+    }
+
+    @Test
+    public void test_writeWithUpdateMergesStoredValuesBeforeRefresh() throws Exception {
+        final SuggestItem item = item("merge", 1, "tag1");
+        write(true, item);
+        // no refresh: the second write has to read the first one in real time
+        write(true, item("merge", 2, "tag2"));
+
+        final Map<String, Object> source = source(item);
+        assertEquals(3, ((Number) source.get(FieldNames.DOC_FREQ)).intValue());
+        assertEquals(Arrays.asList("tag1", "tag2"), source.get(FieldNames.TAGS));
+    }
+
+    @Test
+    public void test_writeWithoutUpdateOverwritesStoredValues() throws Exception {
+        final SuggestItem item = item("overwrite", 5, "tag1");
+        write(false, item);
+        write(false, item("overwrite", 2, "tag2"));
+
+        final Map<String, Object> source = source(item);
+        assertEquals(2, ((Number) source.get(FieldNames.DOC_FREQ)).intValue());
+        assertEquals(Arrays.asList("tag2"), source.get(FieldNames.TAGS));
+    }
+
+    @Test
+    public void test_writeWithUpdateMergesEachItemOfALargeBatch() throws Exception {
+        final SuggestItem[] items = new SuggestItem[2500];
+        final List<SuggestItem> stored = new ArrayList<>();
+        for (int i = 0; i < items.length; i++) {
+            items[i] = item("word" + i, 1, "tag1");
+            if (i % 3 == 0) {
+                stored.add(item("word" + i, 10 + i, "tag1"));
+            }
+        }
+        write(false, stored.toArray(new SuggestItem[stored.size()]));
+        write(true, items);
+
+        for (int i = 0; i < items.length; i++) {
+            assertEquals("word" + i, i % 3 == 0 ? 11 + i : 1, ((Number) source(items[i]).get(FieldNames.DOC_FREQ)).intValue());
+        }
+    }
+
+    @Test
+    public void test_writeReadsStoredItemsInBatches() throws Exception {
+        final List<String> reads = new ArrayList<>();
+        final Client countingClient =
+                (Client) Proxy.newProxyInstance(Client.class.getClassLoader(), new Class<?>[] { Client.class }, (proxy, method, args) -> {
+                    final String name = method.getName();
+                    if (name.equals("get") || name.equals("prepareGet") || name.equals("multiGet") || name.equals("prepareMultiGet")) {
+                        reads.add(name);
+                    }
+                    try {
+                        return method.invoke(server.client(), args);
+                    } catch (final InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        final SuggestItem[] items = new SuggestItem[1001];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = item("batch" + i, 1, "tag1");
+        }
+
+        assertFalse(writer.write(countingClient, suggester.settings(), suggester.getIndex(), items, false).hasFailure());
+        assertEquals(Arrays.asList(), reads);
+
+        assertFalse(writer.write(countingClient, suggester.settings(), suggester.getIndex(), items, true).hasFailure());
+        assertEquals(Arrays.asList("prepareMultiGet", "prepareMultiGet"), reads);
+
+        reads.clear();
+        assertFalse(
+                writer.write(countingClient, suggester.settings(), suggester.getIndex(), Arrays.copyOf(items, 1000), true).hasFailure());
+        assertEquals(Arrays.asList("prepareMultiGet"), reads);
+    }
+
+    @Test
+    public void test_writeWithUpdateFailsIfStoredItemCannotBeRead() throws Exception {
+        final String missingIndex = "missing-index";
+        try {
+            writer.write(server.client(), suggester.settings(), missingIndex, new SuggestItem[] { item("missing", 1, "tag1") }, true);
+            fail();
+        } catch (final Exception e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(missingIndex));
+        }
+        // nothing must be written, which would have created the index
+        assertFalse(server.client().admin().indices().prepareExists(missingIndex).execute().actionGet().isExists());
+    }
+
+    @Test
+    public void test_writeWithUpdateFailsIfReadRequestIsRejected() throws Exception {
+        final byte[] body = "{\"error\":{\"type\":\"rejected_execution_exception\",\"reason\":\"queue is full\"},\"status\":429}"
+                .getBytes(StandardCharsets.UTF_8);
+        final List<String> requests = new CopyOnWriteArrayList<>();
+        final HttpServer rejectingServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        rejectingServer.createContext("/", exchange -> {
+            requests.add(exchange.getRequestURI().getPath());
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(429, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        rejectingServer.start();
+        try (HttpClient client = new HttpClient(
+                Settings.builder().putList("http.hosts", "127.0.0.1:" + rejectingServer.getAddress().getPort()).build(), null)) {
+            writer.write(client, suggester.settings(), suggester.getIndex(), new SuggestItem[] { item("rejected", 1, "tag1") }, true);
+            fail();
+        } catch (final SuggestIndexException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(suggester.getIndex()));
+        } finally {
+            rejectingServer.stop(0);
+        }
+        // nothing must be written after the failed read
+        assertEquals(Arrays.asList("/_mget"), requests);
+    }
+
+    private static SuggestItem item(final String text, final long docFreq, final String tag) {
+        return new SuggestItem(new String[] { text }, new String[][] { { text } }, new String[] { "content" }, docFreq, 0, -1,
+                new String[] { tag }, new String[] { SuggestConstants.DEFAULT_ROLE }, null, SuggestItem.Kind.DOCUMENT);
+    }
+
+    private static void write(final boolean update, final SuggestItem... items) {
+        assertFalse(writer.write(server.client(), suggester.settings(), suggester.getIndex(), items, update).hasFailure());
+    }
+
+    private static Map<String, Object> source(final SuggestItem item) {
+        return server.client()
+                .prepareGet()
+                .setIndex(suggester.getIndex())
+                .setId(item.getId())
+                .get(TimeValue.timeValueSeconds(30))
+                .getSourceAsMap();
     }
 }
