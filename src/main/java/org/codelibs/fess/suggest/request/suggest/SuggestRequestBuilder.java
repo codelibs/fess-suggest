@@ -68,12 +68,23 @@ public class SuggestRequestBuilder extends RequestBuilder<SuggestRequest, Sugges
     }
 
     /**
-     * Adds a tag to filter by.
+     * Adds a tag to filter by. A result matches if it has any of the added tags.
      * @param tag The tag.
      * @return This builder instance.
      */
     public SuggestRequestBuilder addTag(final String tag) {
         request.addTag(tag);
+        return this;
+    }
+
+    /**
+     * Adds a tag that every result must have. It applies in addition to the tags added by {@link #addTag(String)}.
+     * If called more than once, a result must have all of the required tags. A null or blank value is ignored.
+     * @param tag The tag.
+     * @return This builder instance.
+     */
+    public SuggestRequestBuilder addRequiredTag(final String tag) {
+        request.addRequiredTag(tag);
         return this;
     }
 

@@ -15,7 +15,12 @@
  */
 package org.codelibs.fess.suggest.request.popularwords;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.constants.SuggestConstants;
@@ -139,6 +144,67 @@ public class PopularWordsRequestBuilderTest {
                 .getResponse();
 
         assertNotNull(response);
+    }
+
+    @Test
+    public void test_addTag_matchesAnyTag() throws Exception {
+        indexTaggedItems();
+
+        assertPopularWords(Set.of("クエリa", "クエリb", "クエリd"), builder -> builder.addTag("labelA"));
+        assertPopularWords(Set.of("クエリa", "クエリb", "クエリc", "クエリd"), builder -> builder.addTag("labelA").addTag("labelZ"));
+    }
+
+    @Test
+    public void test_addRequiredTag_withTags() throws Exception {
+        indexTaggedItems();
+
+        assertPopularWords(Set.of("クエリa"), builder -> builder.addTag("labelA").addRequiredTag("host1"));
+        assertPopularWords(Set.of("クエリa", "クエリc"), builder -> builder.addTag("labelA").addTag("labelZ").addRequiredTag("host1"));
+    }
+
+    @Test
+    public void test_addRequiredTag_withoutTags() throws Exception {
+        indexTaggedItems();
+
+        assertPopularWords(Set.of("クエリa", "クエリc"), builder -> builder.addRequiredTag("host1"));
+        assertPopularWords(Set.of(), builder -> builder.addRequiredTag("host3"));
+    }
+
+    @Test
+    public void test_addRequiredTag_multiple() throws Exception {
+        indexTaggedItems();
+
+        assertPopularWords(Set.of("クエリc"), builder -> builder.addRequiredTag("host1").addRequiredTag("labelZ"));
+    }
+
+    @Test
+    public void test_addRequiredTag_ignoresBlank() throws Exception {
+        indexTaggedItems();
+
+        assertPopularWords(Set.of("クエリa", "クエリb", "クエリc", "クエリd"),
+                builder -> builder.addRequiredTag(null).addRequiredTag("").addRequiredTag("  "));
+    }
+
+    private void assertPopularWords(final Set<String> expected, final Consumer<PopularWordsRequestBuilder> conditions) {
+        final PopularWordsRequestBuilder builder = suggester.popularWords();
+        conditions.accept(builder);
+
+        final PopularWordsResponse response = builder.execute().getResponse();
+
+        assertEquals(new TreeSet<>(expected), new TreeSet<>(response.getWords()));
+    }
+
+    private void indexTaggedItems() throws Exception {
+        final String[][] tags = { { "host1", "labelA" }, { "host2", "labelA" }, { "host1", "labelZ" }, { "labelA" } };
+        final String[] suffixes = { "a", "b", "c", "d" };
+        final SuggestItem[] items = new SuggestItem[tags.length];
+        for (int i = 0; i < items.length; i++) {
+            final String[][] readings = { { "query" + suffixes[i] } };
+            items[i] = new SuggestItem(new String[] { "クエリ" + suffixes[i] }, readings, new String[] { "content" }, 0, 15, -1, tags[i],
+                    new String[] { SuggestConstants.DEFAULT_ROLE }, null, SuggestItem.Kind.QUERY);
+        }
+        suggester.indexer().index(items);
+        suggester.refresh();
     }
 
     private void indexItems() throws Exception {

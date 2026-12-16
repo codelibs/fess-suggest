@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.codelibs.core.lang.StringUtil;
 import org.codelibs.fess.suggest.concurrent.Deferred;
 import org.codelibs.fess.suggest.constants.FieldNames;
 import org.codelibs.fess.suggest.constants.SuggestConstants;
@@ -71,6 +72,8 @@ public class PopularWordsRequest extends Request<PopularWordsResponse> {
 
     private final List<String> tags = new ArrayList<>();
 
+    private final List<String> requiredTags = new ArrayList<>();
+
     private final List<String> roles = new ArrayList<>();
 
     private final List<String> fields = new ArrayList<>();
@@ -120,11 +123,22 @@ public class PopularWordsRequest extends Request<PopularWordsResponse> {
     }
 
     /**
-     * Adds a tag to filter by.
+     * Adds a tag to filter by. A result matches if it has any of the added tags.
      * @param tag The tag.
      */
     public void addTag(final String tag) {
         tags.add(tag);
+    }
+
+    /**
+     * Adds a tag that every result must have. It applies in addition to the tags added by {@link #addTag(String)}.
+     * If called more than once, a result must have all of the required tags. A null or blank value is ignored.
+     * @param tag The tag.
+     */
+    public void addRequiredTag(final String tag) {
+        if (StringUtil.isNotBlank(tag)) {
+            requiredTags.add(tag);
+        }
     }
 
     /**
@@ -216,6 +230,7 @@ public class PopularWordsRequest extends Request<PopularWordsResponse> {
         if (!tags.isEmpty()) {
             queryBuilder.must(QueryBuilders.termsQuery(FieldNames.TAGS, tags));
         }
+        requiredTags.forEach(tag -> queryBuilder.filter(QueryBuilders.termQuery(FieldNames.TAGS, tag)));
         if (!roles.isEmpty()) {
             queryBuilder.must(QueryBuilders.termsQuery(FieldNames.ROLES, roles));
         } else {
