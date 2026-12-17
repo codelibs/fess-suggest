@@ -4,23 +4,23 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Maven Repository](https://img.shields.io/badge/Maven-maven.codelibs.org-blue)](https://maven.codelibs.org/release/org/codelibs/fess/fess-suggest/)
 
-A powerful Java library that provides intelligent search suggestion functionality built on top of OpenSearch/Elasticsearch. It offers auto-completion, query suggestions, and popular word analytics for search applications.
+A Java library that provides search suggestions on top of OpenSearch/Elasticsearch. It offers auto-completion, query suggestions, and popular word analytics for search applications.
 
 ## Key Features
 
-- **Smart Query Suggestions**: Real-time auto-completion and search suggestions
+- **Query Suggestions**: Auto-completion and search suggestions
 - **Multi-language Support**: Built-in support for Japanese text processing with Kuromoji analyzer
 - **Popular Words Analytics**: Track and analyze frequently searched terms
-- **Flexible Text Processing**: Configurable converters and normalizers for text transformation
-- **OpenSearch Integration**: Seamless integration with OpenSearch/Elasticsearch clusters
+- **Text Processing**: Configurable converters and normalizers for text transformation
+- **OpenSearch Integration**: Stores suggestions in OpenSearch/Elasticsearch indices
 - **Asynchronous Operations**: Non-blocking suggestion requests with callback support
-- **Index Management**: Automatic index creation, switching, and maintenance
+- **Index Management**: Index creation, switching, and cleanup
 - **Customizable Scoring**: User boost, document frequency, and query frequency weighting
 
 ## Technology Stack
 
 - **Java**: 21+ (configured via parent POM)
-- **OpenSearch**: Latest (provided scope)
+- **fesen-httpclient**: OpenSearch/Elasticsearch client (provided scope)
 - **Apache Lucene**: Query parsing and text analysis
 - **ICU4J** (optional): only needed for `ICUNormalizer`
 - **JUnit 4**: Testing framework
@@ -31,7 +31,7 @@ A powerful Java library that provides intelligent search suggestion functionalit
 ### Prerequisites
 
 - Java 21 or higher
-- OpenSearch/Elasticsearch cluster (2.x+ recommended)
+- OpenSearch/Elasticsearch cluster (2.x+ recommended) with the CodeLibs [analysis-extension](https://github.com/codelibs/opensearch-analysis-extension) plugin; the suggest analyzers use its `reloadable_kuromoji_*` tokenizer and filters
 - Maven 3.8+ for building from source
 
 ### Installation
@@ -49,13 +49,19 @@ in your `pom.xml` first:
 </repositories>
 ```
 
-Then add the dependency:
+Then add the dependencies:
 
 ```xml
 <dependency>
     <groupId>org.codelibs.fess</groupId>
     <artifactId>fess-suggest</artifactId>
-    <version>15.2.0-SNAPSHOT</version>
+    <version>15.10.0</version>
+</dependency>
+<!-- Provided scope in fess-suggest, so it is not pulled in transitively -->
+<dependency>
+    <groupId>org.codelibs.fesen.client</groupId>
+    <artifactId>fesen-httpclient</artifactId>
+    <version>3.10.0</version>
 </dependency>
 ```
 
@@ -65,11 +71,12 @@ Then add the dependency:
 
 ```java
 import org.codelibs.fess.suggest.Suggester;
-import org.opensearch.client.Client;
+import org.codelibs.fesen.opensearch.transport.client.Client;
 
-// Initialize with your OpenSearch client
+// client is a fesen-httpclient Client, for example org.codelibs.fesen.client.HttpClient
 String suggestId = "my-suggest-index";
 Suggester suggester = Suggester.builder().build(client, suggestId);
+suggester.createIndexIfNothing(); // required before indexing and searching
 ```
 
 #### 2. Add Suggestion Documents
@@ -77,24 +84,30 @@ Suggester suggester = Suggester.builder().build(client, suggestId);
 ```java
 import org.codelibs.fess.suggest.entity.SuggestItem;
 
-// Create suggestion item with text, readings, and metadata
+// Create suggestion item with words, readings, and metadata
 String[][] readings = new String[2][];
-readings[0] = new String[]{"kensaku", "engine"};
-readings[1] = new String[]{"search", "injin"};
+readings[0] = new String[]{"search"};
+readings[1] = new String[]{"engine"};
 
+String[] fields = new String[]{"content"};
 String[] tags = new String[]{"technology", "search"};
 String[] roles = new String[]{"admin", "user"};
 
 SuggestItem item = new SuggestItem(
-    new String[]{"Search Engine", "検索エンジン"}, // text variations
-    readings,                                      // pronunciation readings
-    1,                                            // boost score
+    new String[]{"search", "engine"},             // words, joined with a space
+    readings,                                     // readings of each word
+    fields,                                       // source fields
+    1L,                                           // document frequency
+    0L,                                           // query frequency
+    1.0f,                                         // boost score
     tags,                                         // categorization tags
     roles,                                        // access roles
+    null,                                         // languages
     SuggestItem.Kind.DOCUMENT                     // suggestion type
 );
 
 suggester.indexer().index(item);
+suggester.refresh(); // make it searchable immediately
 ```
 
 #### 3. Get Suggestions
@@ -106,13 +119,13 @@ import org.codelibs.fess.suggest.request.suggest.SuggestResponse;
 SuggestResponse response = suggester.suggest()
     .setQuery("sea")                    // user input
     .setSize(10)                        // max suggestions
+    .addRole("user")                    // items with roles are returned only for those roles
     .execute()
     .getResponse();
 
 // Process suggestions
 response.getItems().forEach(item -> {
-    System.out.println("Suggestion: " + item.getText()[0]);
-    System.out.println("Score: " + item.getScore());
+    System.out.println("Suggestion: " + item.getText());
 });
 ```
 
@@ -121,11 +134,12 @@ response.getItems().forEach(item -> {
 ```java
 suggester.suggest()
     .setQuery("sea")
+    .addRole("user")
     .execute()
-    .done(response -> {
+    .then(response -> {
         // Handle successful response
         response.getItems().forEach(item -> 
-            System.out.println("Async suggestion: " + item.getText()[0])
+            System.out.println("Async suggestion: " + item.getText())
         );
     })
     .error(throwable -> {
@@ -145,12 +159,11 @@ import org.codelibs.fess.suggest.index.contents.document.ESSourceReader;
 DocumentReader reader = new ESSourceReader(
     client,
     suggester.settings(),
-    "content-index",        // source index
-    "document"             // document type
+    "content-index"         // source index
 );
 
 suggester.indexer()
-    .indexFromDocument(reader, 2, 100)  // threads=2, batch=100
+    .indexFromDocument(() -> reader, 100, () -> {})  // 100 documents per request, no wait between requests
     .getResponse();
 ```
 
@@ -159,8 +172,10 @@ suggester.indexer()
 ```java
 import org.codelibs.fess.suggest.index.contents.querylog.QueryLog;
 
-// Add suggestions from search query logs
-QueryLog queryLog = new QueryLog("user search query", "user123");
+// Add suggestions from search query logs.
+// The first argument is a query string: its terms on a supported field ("content" by default)
+// become the suggestion. The second is an optional filter query.
+QueryLog queryLog = new QueryLog("content:search AND content:engine", null);
 suggester.indexer().indexFromQueryLog(queryLog);
 ```
 
@@ -170,35 +185,24 @@ suggester.indexer().indexFromQueryLog(queryLog);
 import org.codelibs.fess.suggest.request.popularwords.PopularWordsResponse;
 
 PopularWordsResponse popularWords = suggester.popularWords()
-    .setSize(20)                    // top 20 words
-    .setQuery("tech*")              // filter pattern
+    .setSize(20)                    // up to 20 words; by default only words logged 10 times or more
     .execute()
     .getResponse();
 
 popularWords.getItems().forEach(item -> {
     System.out.println("Popular: " + item.getText() + 
-                      " (freq: " + item.getDocFreq() + ")");
+                      " (freq: " + item.getQueryFreq() + ")");
 });
 ```
 
 ### Custom Text Processing
 
 ```java
-import org.codelibs.fess.suggest.settings.SuggestSettings;
 import org.codelibs.fess.suggest.converter.ReadingConverterChain;
 import org.codelibs.fess.suggest.normalizer.ICUNormalizer;
 
-// Configure custom settings
-SuggestSettings settings = SuggestSettings.builder()
-    .analyzer(analyzers -> {
-        // Configure custom analyzers
-        analyzers.addAnalyzer("custom", customAnalyzerSettings);
-    })
-    .build();
-
 Suggester customSuggester = Suggester.builder()
-    .settings(settings)
-    .readingConverter(new ReadingConverterChain())
+    .readingConverter(new ReadingConverterChain()) // an empty chain uses the text itself as the reading
     .normalizer(new ICUNormalizer("Any-Lower")) // needs com.ibm.icu:icu4j on the class path
     .build(client, "custom-suggest");
 ```
@@ -208,25 +212,19 @@ Suggester customSuggester = Suggester.builder()
 ### Suggester Settings
 
 ```java
-import org.codelibs.fess.suggest.settings.SuggestSettingsBuilder;
+import org.codelibs.fess.suggest.entity.ElevateWord;
 
-SuggestSettings settings = SuggestSettingsBuilder.builder()
-    .arraySettings(arraySettings -> {
-        arraySettings.setDefaultBadWords(new String[]{"spam", "inappropriate"});
-    })
-    .analyzerSettings(analyzerSettings -> {
-        analyzerSettings.setReadingAnalyzer("kuromoji_reading");
-        analyzerSettings.setNormalizeAnalyzer("keyword");
-    })
-    .badWordSettings(badWordSettings -> {
-        badWordSettings.setList(new String[]{"blocked", "terms"});
-    })
-    .elevateWordSettings(elevateWordSettings -> {
-        elevateWordSettings.setElevateWords(Collections.singletonList(
-            new ElevateWord("priority", 2.0f, Collections.emptyList())
-        ));
-    })
-    .build();
+// Do not suggest words containing "spam"; true also removes those already indexed
+suggester.indexer().addBadWord("spam", true);
+
+// Promote a word
+suggester.indexer().addElevateWord(
+    new ElevateWord("priority", 2.0f,
+        Collections.singletonList("priority"),  // readings
+        Collections.singletonList("content"),   // fields
+        null,                                   // tags
+        null),                                  // roles
+    true);                                      // apply to the index
 ```
 
 ### System Properties
@@ -251,10 +249,11 @@ SuggestSettings settings = SuggestSettingsBuilder.builder()
 SuggestResponse response = suggester.suggest()
     .setQuery("search term")
     .setSize(10)                           // max results
-    .setTags(new String[]{"category"})      // filter by tags
-    .setRoles(new String[]{"user"})         // filter by roles  
-    .setLanguages(new String[]{"en", "ja"}) // language preference
-    .setFields(new String[]{"title"})       // search specific fields
+    .addTag("category")                    // filter by tag
+    .addRole("user")                       // filter by role
+    .addLang("en")                         // language preference
+    .addLang("ja")
+    .addField("title")                     // filter by source field
     .execute()
     .getResponse();
 ```
@@ -283,7 +282,7 @@ src/
 ├── main/resources/
 │   ├── suggest_indices/            # Index mappings and settings
 │   └── suggest_settings/           # Default configurations
-└── test/                          # Comprehensive test suite
+└── test/                          # Test suite
 ```
 
 ## Development
@@ -336,7 +335,7 @@ mvn test
 # Run specific test class
 mvn test -Dtest=SuggesterTest
 
-# Run with verbose output
+# Debug tests (waits for a debugger on port 5005)
 mvn surefire:test -Dmaven.surefire.debug=true
 ```
 
@@ -355,11 +354,15 @@ Coverage reports are generated in `target/site/jacoco/`.
 ```java
 // Product search suggestions
 SuggestItem product = new SuggestItem(
-    new String[]{"iPhone 15 Pro", "Apple iPhone 15 Pro"},
-    new String[][]{{"iphone"}, {"apple", "phone"}},
+    new String[]{"iPhone", "15", "Pro"},
+    new String[][]{{"iphone"}, {"15"}, {"pro"}},
+    new String[]{"content"},
+    1L,                                 // document frequency
+    0L,                                 // query frequency
     1.5f,                               // boost popular products
     new String[]{"electronics", "mobile"},
     new String[]{"customer"},
+    null,                               // languages
     SuggestItem.Kind.DOCUMENT
 );
 suggester.indexer().index(product);
@@ -372,17 +375,16 @@ suggester.indexer().index(product);
 DocumentReader reader = new ESSourceReader(
     client, 
     suggester.settings(), 
-    "articles-index", 
-    "article"
+    "articles-index"
 );
-suggester.indexer().indexFromDocument(reader, 4, 50);
+suggester.indexer().indexFromDocument(() -> reader, 50, () -> {});
 ```
 
 ### Search Analytics
 
 ```java
 // Track user queries for analytics
-QueryLog userQuery = new QueryLog("machine learning tutorials", "user456");
+QueryLog userQuery = new QueryLog("content:machine AND content:learning", null);
 suggester.indexer().indexFromQueryLog(userQuery);
 
 // Get trending searches
@@ -420,9 +422,10 @@ PopularWordsResponse trending = suggester.popularWords()
 
 Enable debug logging for detailed troubleshooting:
 
-```java
-// Add to your logging configuration
-logger.debug.org.codelibs.fess.suggest=DEBUG
+```properties
+# log4j2.properties
+logger.suggest.name = org.codelibs.fess.suggest
+logger.suggest.level = debug
 ```
 
 ## Contributing
@@ -441,7 +444,7 @@ logger.debug.org.codelibs.fess.suggest=DEBUG
 
 - Use Eclipse formatter configuration (`src/config/eclipse/formatter/java.xml`)
 - Follow existing naming conventions
-- Add comprehensive JavaDoc for public APIs
+- Add JavaDoc for public APIs
 - Write unit and integration tests
 
 ## License
