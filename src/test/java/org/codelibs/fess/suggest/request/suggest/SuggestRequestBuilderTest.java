@@ -18,6 +18,10 @@ package org.codelibs.fess.suggest.request.suggest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.constants.SuggestConstants;
 import org.codelibs.fess.suggest.entity.SuggestItem;
@@ -171,6 +175,72 @@ public class SuggestRequestBuilderTest {
                 .getResponse();
 
         assertNotNull(response);
+    }
+
+    @Test
+    public void test_addTag_matchesAnyTag() throws Exception {
+        indexTaggedItems();
+
+        assertSuggestWords(Set.of("テスト a", "テスト b", "テスト d"), builder -> builder.addTag("labelA"));
+        assertSuggestWords(Set.of("テスト a", "テスト b", "テスト c", "テスト d"), builder -> builder.addTag("labelA").addTag("labelZ"));
+    }
+
+    @Test
+    public void test_addRequiredTag_withTags() throws Exception {
+        indexTaggedItems();
+
+        assertSuggestWords(Set.of("テスト a"), builder -> builder.addTag("labelA").addRequiredTag("host1"));
+        assertSuggestWords(Set.of("テスト a", "テスト c"), builder -> builder.addTag("labelA").addTag("labelZ").addRequiredTag("host1"));
+    }
+
+    @Test
+    public void test_addRequiredTag_withoutTags() throws Exception {
+        indexTaggedItems();
+
+        assertSuggestWords(Set.of("テスト a", "テスト c"), builder -> builder.addRequiredTag("host1"));
+        assertSuggestWords(Set.of(), builder -> builder.addRequiredTag("host3"));
+    }
+
+    @Test
+    public void test_addRequiredTag_multiple() throws Exception {
+        indexTaggedItems();
+
+        assertSuggestWords(Set.of("テスト c"), builder -> builder.addRequiredTag("host1").addRequiredTag("labelZ"));
+    }
+
+    @Test
+    public void test_addRequiredTag_ignoresBlank() throws Exception {
+        indexTaggedItems();
+
+        assertSuggestWords(Set.of("テスト a", "テスト b", "テスト c", "テスト d"),
+                builder -> builder.addRequiredTag(null).addRequiredTag("").addRequiredTag("  "));
+    }
+
+    /**
+     * Asserts the suggested words for no query, a prefix query, a query with a trailing space and a multi word query.
+     */
+    private void assertSuggestWords(final Set<String> expected, final Consumer<SuggestRequestBuilder> conditions) {
+        for (final String query : new String[] { "", "tes", "test ", "test wor" }) {
+            final SuggestRequestBuilder builder = suggester.suggest().setQuery(query);
+            conditions.accept(builder);
+
+            final SuggestResponse response = builder.execute().getResponse();
+
+            assertEquals("query=[" + query + "]", new TreeSet<>(expected), new TreeSet<>(response.getWords()));
+        }
+    }
+
+    private void indexTaggedItems() throws Exception {
+        final String[][] tags = { { "host1", "labelA" }, { "host2", "labelA" }, { "host1", "labelZ" }, { "labelA" } };
+        final String[] suffixes = { "a", "b", "c", "d" };
+        final SuggestItem[] items = new SuggestItem[tags.length];
+        for (int i = 0; i < items.length; i++) {
+            final String[][] readings = { { "test" }, { "word" + suffixes[i] } };
+            items[i] = new SuggestItem(new String[] { "テスト", suffixes[i] }, readings, new String[] { "content" }, 1, 0, -1, tags[i],
+                    new String[] { SuggestConstants.DEFAULT_ROLE }, null, SuggestItem.Kind.DOCUMENT);
+        }
+        suggester.indexer().index(items);
+        suggester.refresh();
     }
 
     private void indexItems() throws Exception {
