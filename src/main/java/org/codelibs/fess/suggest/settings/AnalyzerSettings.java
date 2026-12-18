@@ -206,27 +206,31 @@ public class AnalyzerSettings {
                     .filter(t -> String.valueOf(e.getMessage()).contains("Unknown filter type [" + t + "]"))
                     .findFirst()
                     .orElse(null);
-            if (type == null) {
+            final String reduced = type == null ? null : removeFilterType(source, type);
+            if (reduced == null) {
                 throw e;
             }
             logger.warn("The search engine has no {} token filter, so the analyzers are created without it: index={}."
                     + " Install the plugin that provides it and delete the index to use it.", type, analyzerSettingsIndexName);
-            createAnalyzerSettings(removeFilterType(source, type), mappings);
+            createAnalyzerSettings(reduced, mappings);
         }
     }
 
-    // Removes the filters of the type from the definitions, and from the analyzers that use them.
+    // Removes the filters of the type from the definitions, and from the analyzers that use them. Null if the
+    // definitions are not laid out in a way this can edit.
     private String removeFilterType(final String source, final String type) throws IOException {
         final Map<String, Object> root = XContentHelper.convertToMap(new BytesArray(source), true, XContentType.JSON).v2();
-        final Map<?, ?> analysis = (Map<?, ?>) root.get("analysis");
-        final Map<?, ?> filters = (Map<?, ?>) analysis.get("filter");
+        if (!(root.get("analysis") instanceof final Map<?, ?> analysis) || !(analysis.get("filter") instanceof final Map<?, ?> filters)
+                || !(analysis.get("analyzer") instanceof final Map<?, ?> analyzers)) {
+            return null;
+        }
         final Set<Object> removed = filters.entrySet()
                 .stream()
                 .filter(e -> e.getValue() instanceof final Map<?, ?> definition && type.equals(definition.get("type")))
                 .map(e -> (Object) e.getKey())
                 .collect(Collectors.toSet());
         filters.keySet().removeAll(removed);
-        for (final Object analyzer : ((Map<?, ?>) analysis.get("analyzer")).values()) {
+        for (final Object analyzer : analyzers.values()) {
             if (analyzer instanceof final Map<?, ?> definition && definition.get("filter") instanceof final List<?> used) {
                 used.removeAll(removed);
             }

@@ -22,6 +22,8 @@ import static org.junit.Assert.assertTrue;
 import java.util.List;
 import java.util.Set;
 
+import org.junit.Assert;
+import org.codelibs.fesen.opensearch.OpenSearchException;
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.analysis.SuggestAnalyzer;
 import org.codelibs.fess.suggest.util.SuggestUtil;
@@ -76,6 +78,22 @@ public class AnalyzerSettingsTest {
         analyzerSettings.init();
 
         assertTrue(analyzerSettings.getAnalyzerNames().contains("contents_analyzer"));
+    }
+
+    @Test
+    public void test_init_reportsTheEngineErrorForDefinitionsItCannotEdit() throws Exception {
+        // the analysis settings are not at the top here, so there is nothing to take the filter out of
+        final String source = "{\"index\":{\"analysis\":{" + "\"filter\":{\"ko_pos\":{\"type\":\"nori_part_of_speech\"}},"
+                + "\"analyzer\":{\"contents_analyzer\":{\"type\":\"custom\",\"tokenizer\":\"standard\"," + "\"filter\":[\"ko_pos\"]}}}}}";
+        final AnalyzerSettings analyzerSettings = new AnalyzerSettings(server.client(), settings, "nestedfilter") {
+            @Override
+            protected String loadIndexSettings() {
+                return source;
+            }
+        };
+
+        final OpenSearchException e = Assert.assertThrows(OpenSearchException.class, analyzerSettings::init);
+        assertTrue(e.getMessage().contains("nori_part_of_speech"));
     }
 
     @Test
