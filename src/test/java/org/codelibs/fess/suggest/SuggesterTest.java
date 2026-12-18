@@ -864,6 +864,58 @@ public class SuggesterTest {
         assertEquals(1, count);
     }
 
+    @Test
+    public void test_discardNextIndex() throws Exception {
+        suggester.indexer().index(getItemSet1());
+        suggester.refresh();
+        final List<String> previousIndices = getIndicesBehind(suggester.getIndex());
+
+        suggester.createNextIndex();
+        suggester.indexer().index(getItemSet2());
+        suggester.refresh();
+
+        suggester.discardNextIndex();
+        suggester.removeDisableIndices();
+
+        assertEquals(previousIndices, getIndicesBehind(suggester.getIndex()));
+        assertEquals(previousIndices, getIndicesBehind(suggester.getIndex() + ".update"));
+        assertEquals(2, suggester.suggest().setSuggestDetail(true).execute().getResponse().getNum());
+
+        // writes go to the index that is searched again
+        suggester.indexer().index(getItemSet2());
+        suggester.refresh();
+        assertEquals(5, suggester.suggest().setSuggestDetail(true).execute().getResponse().getNum());
+    }
+
+    @Test
+    public void test_discardNextIndex_withoutNextIndex() throws Exception {
+        suggester.indexer().index(getItemSet1());
+        suggester.refresh();
+        final List<String> previousIndices = getIndicesBehind(suggester.getIndex());
+
+        suggester.discardNextIndex();
+
+        assertEquals(previousIndices, getIndicesBehind(suggester.getIndex()));
+        assertEquals(previousIndices, getIndicesBehind(suggester.getIndex() + ".update"));
+        assertEquals(2, suggester.suggest().setSuggestDetail(true).execute().getResponse().getNum());
+    }
+
+    private List<String> getIndicesBehind(final String alias) {
+        return server.client()
+                .admin()
+                .indices()
+                .prepareGetAliases(alias)
+                .execute()
+                .actionGet()
+                .getAliases()
+                .entrySet()
+                .stream()
+                .filter(e -> e.getValue().stream().anyMatch(a -> alias.equals(a.alias())))
+                .map(java.util.Map.Entry::getKey)
+                .sorted()
+                .toList();
+    }
+
     private SuggestItem[] getItemSet1() {
         SuggestItem[] queryItems = new SuggestItem[3];
 
