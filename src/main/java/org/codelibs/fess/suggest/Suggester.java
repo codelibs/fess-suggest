@@ -78,6 +78,7 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
  *   <li>{@link #createIndexIfNothing()}: Creates a new index if no index exists.</li>
  *   <li>{@link #createNextIndex()}: Creates a new index and replaces the current update alias with the new index.</li>
  *   <li>{@link #switchIndex()}: Switches the search alias to the current update index.</li>
+ *   <li>{@link #discardNextIndex()}: Points the update alias back at the search index instead of switching.</li>
  *   <li>{@link #removeDisableIndices()}: Removes disabled indices.</li>
  *   <li>{@link #indexer()}: Creates a new SuggestIndexer for indexing suggestions.</li>
  *   <li>{@link #builder()}: Creates a new SuggesterBuilder for building Suggester instances.</li>
@@ -397,6 +398,44 @@ public class Suggester {
                 logger.debug("Failed to switch search index: baseIndex={}", index, e);
             }
             throw new SuggesterException("Failed to switch search index: " + index, e);
+        }
+    }
+
+    /**
+     * Gives up the index created by {@link #createNextIndex()}: points the update alias back at the index that is
+     * searched, in place of {@link #switchIndex()}. The index that is given up is left without an alias, so
+     * {@link #removeDisableIndices()} deletes it. Nothing is changed if both aliases already point at the same index.
+     */
+    public void discardNextIndex() {
+        try {
+            final String updateAlias = getUpdateAlias(index);
+            final String searchAlias = getSearchAlias(index);
+            final List<String> searchIndices = getIndicesForAlias(searchAlias);
+            if (searchIndices.size() != EXPECTED_INDEX_COUNT) {
+                throw new SuggesterException(
+                        "Unexpected number of search indices: expected=" + EXPECTED_INDEX_COUNT + ", actual=" + searchIndices.size());
+            }
+            final String searchIndex = searchIndices.get(0);
+
+            final List<String> updateIndices = getIndicesForAlias(updateAlias);
+            if (updateIndices.size() == EXPECTED_INDEX_COUNT && updateIndices.contains(searchIndex)) {
+                return;
+            }
+
+            if (logger.isInfoEnabled()) {
+                logger.info("Restoring the update alias: updateAlias={}, from={}, to={}", updateAlias, updateIndices, searchIndex);
+            }
+            final IndicesAliasesRequestBuilder aliasesRequestBuilder =
+                    client.admin().indices().prepareAliases().addAlias(searchIndex, updateAlias);
+            updateIndices.stream()
+                    .filter(updateIndex -> !updateIndex.equals(searchIndex))
+                    .forEach(updateIndex -> aliasesRequestBuilder.removeAlias(updateIndex, updateAlias));
+            aliasesRequestBuilder.execute().actionGet(suggestSettings.getIndicesTimeout());
+        } catch (final SuggesterException e) {
+            // Re-throw SuggesterException with original message
+            throw e;
+        } catch (final Exception e) {
+            throw new SuggesterException("Failed to discard the next index: " + index, e);
         }
     }
 
