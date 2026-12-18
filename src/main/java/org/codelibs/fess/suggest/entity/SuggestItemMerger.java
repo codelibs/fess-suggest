@@ -16,6 +16,7 @@
 package org.codelibs.fess.suggest.entity;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,7 +49,8 @@ public final class SuggestItemMerger {
      * <li>Fields, tags, languages, and roles are merged, maintaining uniqueness</li>
      * <li>Kinds are merged, maintaining uniqueness</li>
      * <li>Frequencies (queryFreq, docFreq) are summed</li>
-     * <li>Timestamp and userBoost are taken from item2 (newer values)</li>
+     * <li>Timestamp is taken from item2 (newer value)</li>
+     * <li>userBoost is taken from item2, unless only item1 is a user (elevate) word, whose boost it keeps</li>
      * </ul>
      *
      * @param item1 The first SuggestItem (base item)
@@ -85,7 +87,8 @@ public final class SuggestItemMerger {
 
         // Take newer values from item2
         mergedItem.setTimestamp(item2.getTimestamp());
-        mergedItem.setUserBoost(item2.getUserBoost());
+        // a document or query item has no boost of its own, so it must not reset the boost of an elevate word
+        mergedItem.setUserBoost(isUserItem(item1) && !isUserItem(item2) ? item1.getUserBoost() : item2.getUserBoost());
         mergedItem.setEmptySource(item2.toEmptyMap());
 
         // Sum frequencies
@@ -93,6 +96,10 @@ public final class SuggestItemMerger {
         mergedItem.setDocFreq(item1.getDocFreq() + item2.getDocFreq());
 
         return mergedItem;
+    }
+
+    private static boolean isUserItem(final SuggestItem item) {
+        return item.getKinds() != null && Arrays.asList(item.getKinds()).contains(SuggestItem.Kind.USER);
     }
 
     /**
