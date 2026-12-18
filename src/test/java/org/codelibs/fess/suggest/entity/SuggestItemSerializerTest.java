@@ -18,7 +18,9 @@ package org.codelibs.fess.suggest.entity;
 import static org.junit.Assert.*;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.codelibs.fess.suggest.constants.FieldNames;
@@ -112,6 +114,30 @@ public class SuggestItemSerializerTest {
         assertNotNull(updated);
         assertTrue(updated.containsKey(FieldNames.DOC_FREQ));
         assertTrue(updated.containsKey(FieldNames.QUERY_FREQ));
+    }
+
+    @Test
+    public void testToUpdatedSource_keepsTheBoostOfAStoredElevateWord() {
+        SuggestItem document = new SuggestItem(new String[] { "updated" }, new String[][] { { "reading" } }, new String[] { "field" }, 2L,
+                1L, 1.0f, new String[0], new String[0], new String[0], SuggestItem.Kind.DOCUMENT);
+        Map<String, Object> existing = new HashMap<>();
+        existing.put(FieldNames.DOC_FREQ, 1L);
+        existing.put(FieldNames.QUERY_FREQ, 0L);
+        existing.put(FieldNames.USER_BOOST, 5.0);
+        existing.put(FieldNames.KINDS, new ArrayList<>(List.of(SuggestItem.Kind.USER.toString())));
+
+        Map<String, Object> updated = SuggestItemSerializer.toUpdatedSource(document, existing);
+
+        assertEquals(5.0f, updated.get(FieldNames.USER_BOOST));
+        assertEquals(20.0f, updated.get(FieldNames.SCORE)); // (1 + 3) * 5
+
+        SuggestItem query = new SuggestItem(new String[] { "updated" }, new String[][] { { "reading" } }, new String[] { "field" }, 0L, 2L,
+                1.0f, new String[0], new String[0], new String[0], SuggestItem.Kind.QUERY);
+        assertEquals(5.0f, SuggestItemSerializer.toUpdatedSource(query, existing).get(FieldNames.USER_BOOST));
+
+        SuggestItem elevate = new SuggestItem(new String[] { "updated" }, new String[][] { { "reading" } }, new String[] { "field" }, 1L,
+                0L, 2.0f, new String[0], new String[0], new String[0], SuggestItem.Kind.USER);
+        assertEquals(2.0f, SuggestItemSerializer.toUpdatedSource(elevate, existing).get(FieldNames.USER_BOOST));
     }
 
     @Test

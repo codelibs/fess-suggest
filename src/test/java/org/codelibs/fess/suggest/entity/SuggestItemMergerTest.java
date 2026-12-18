@@ -126,6 +126,28 @@ public class SuggestItemMergerTest {
         assertEquals(item1.getId(), merged.getId());
     }
 
+    @Test
+    public void testMerge_elevateWordKeepsItsBoost() {
+        SuggestItem elevate = createItemOfKind("text", 5.0f, SuggestItem.Kind.USER);
+        SuggestItem document = createItemOfKind("text", 1.0f, SuggestItem.Kind.DOCUMENT);
+
+        assertEquals(5.0f, SuggestItemMerger.merge(elevate, document).getUserBoost(), 0.001f);
+        assertEquals(5.0f, SuggestItemMerger.merge(document, elevate).getUserBoost(), 0.001f);
+        // a later document item merged into an already merged one does not reset it either
+        assertEquals(5.0f, SuggestItemMerger.merge(SuggestItemMerger.merge(elevate, document), document).getUserBoost(), 0.001f);
+        // a search log item does not reset it
+        SuggestItem query = createItemOfKind("text", 1.0f, SuggestItem.Kind.QUERY);
+        assertEquals(5.0f, SuggestItemMerger.merge(elevate, query).getUserBoost(), 0.001f);
+        assertEquals(5.0f, SuggestItemMerger.merge(query, elevate).getUserBoost(), 0.001f);
+        // a new elevate item replaces the boost, also when it lowers it
+        assertEquals(1.0f, SuggestItemMerger.merge(elevate, createItemOfKind("text", 1.0f, SuggestItem.Kind.USER)).getUserBoost(), 0.001f);
+    }
+
+    private SuggestItem createItemOfKind(String text, float userBoost, SuggestItem.Kind kind) {
+        return new SuggestItem(new String[] { text }, new String[][] { { "reading" } }, new String[] { "field" }, 1L, 1L, userBoost,
+                new String[0], new String[0], new String[0], kind);
+    }
+
     private SuggestItem createItem(String text, long docFreq, long queryFreq, float userBoost) {
         String[] texts = { text };
         String[][] readings = { { "reading" } };

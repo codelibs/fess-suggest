@@ -178,10 +178,22 @@ public final class SuggestItemSerializer {
         final long updatedDocFreq = mergeFrequency(existingSource, FieldNames.DOC_FREQ, item.getDocFreq());
         map.put(FieldNames.DOC_FREQ, updatedDocFreq);
 
-        map.put(FieldNames.USER_BOOST, item.getUserBoost());
-        map.put(FieldNames.SCORE, (updatedQueryFreq + updatedDocFreq) * item.getUserBoost());
+        final float userBoost = mergeUserBoost(item, existingSource);
+        map.put(FieldNames.USER_BOOST, userBoost);
+        map.put(FieldNames.SCORE, (updatedQueryFreq + updatedDocFreq) * userBoost);
         map.put(FieldNames.TIMESTAMP, item.getTimestamp().toInstant().toEpochMilli());
         return map;
+    }
+
+    // a stored elevate word keeps its boost when a document or query item, which has none, is merged into it
+    private static float mergeUserBoost(final SuggestItem item, final Map<String, Object> existingSource) {
+        final Object boost = existingSource.get(FieldNames.USER_BOOST);
+        if (boost != null && !Arrays.asList(item.getKinds()).contains(SuggestItem.Kind.USER)
+                && existingSource.get(FieldNames.KINDS) instanceof final List<?> kinds
+                && kinds.contains(SuggestItem.Kind.USER.toString())) {
+            return Float.parseFloat(boost.toString());
+        }
+        return item.getUserBoost();
     }
 
     /**
