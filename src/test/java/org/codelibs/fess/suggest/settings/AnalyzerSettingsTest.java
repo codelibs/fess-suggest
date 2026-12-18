@@ -22,6 +22,8 @@ import static org.junit.Assert.assertTrue;
 import java.util.List;
 import java.util.Set;
 
+import org.junit.Assert;
+import org.codelibs.fesen.opensearch.OpenSearchException;
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.analysis.SuggestAnalyzer;
 import org.codelibs.fess.suggest.util.SuggestUtil;
@@ -59,6 +61,39 @@ public class AnalyzerSettingsTest {
         runner.admin().indices().prepareDelete("_all").execute().actionGet();
         runner.refresh();
         settings = Suggester.builder().build(server.client(), id).settings();
+    }
+
+    @Test
+    public void test_init_dropsAFilterTheSearchEngineCannotProvide() throws Exception {
+        final String source = "{\"analysis\":{" + "\"filter\":{\"ko_pos\":{\"type\":\"nori_part_of_speech\",\"stoptags\":[\"E\"]}},"
+                + "\"analyzer\":{\"contents_analyzer\":{\"type\":\"custom\",\"tokenizer\":\"standard\","
+                + "\"filter\":[\"lowercase\",\"ko_pos\"]}}}}";
+        final AnalyzerSettings analyzerSettings = new AnalyzerSettings(server.client(), settings, "dropfilter") {
+            @Override
+            protected String loadIndexSettings() {
+                return source;
+            }
+        };
+
+        analyzerSettings.init();
+
+        assertTrue(analyzerSettings.getAnalyzerNames().contains("contents_analyzer"));
+    }
+
+    @Test
+    public void test_init_reportsTheEngineErrorForDefinitionsItCannotEdit() throws Exception {
+        // the analysis settings are not at the top here, so there is nothing to take the filter out of
+        final String source = "{\"index\":{\"analysis\":{" + "\"filter\":{\"ko_pos\":{\"type\":\"nori_part_of_speech\"}},"
+                + "\"analyzer\":{\"contents_analyzer\":{\"type\":\"custom\",\"tokenizer\":\"standard\"," + "\"filter\":[\"ko_pos\"]}}}}}";
+        final AnalyzerSettings analyzerSettings = new AnalyzerSettings(server.client(), settings, "nestedfilter") {
+            @Override
+            protected String loadIndexSettings() {
+                return source;
+            }
+        };
+
+        final OpenSearchException e = Assert.assertThrows(OpenSearchException.class, analyzerSettings::init);
+        assertTrue(e.getMessage().contains("nori_part_of_speech"));
     }
 
     @Test
