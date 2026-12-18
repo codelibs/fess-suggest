@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -114,6 +115,9 @@ public class AnalyzerSettings {
 
     private static final String PART_OF_SPEECH_ATTRIBUTE = "partOfSpeech";
 
+    /** Token filter types of plugins a search engine may not have, which an analyzer can do without. */
+    private static final List<String> OPTIONAL_FILTER_TYPES = List.of("nori_part_of_speech");
+
     private static final String READING_ATTRIBUTE = "reading";
 
     private static final String INFLECTION_FORM_ATTRIBUTE = "inflectionForm";
@@ -163,7 +167,7 @@ public class AnalyzerSettings {
                     client.admin().indices().prepareExists(analyzerSettingsIndexName).execute().actionGet(settings.getIndicesTimeout());
             if (!response.isExists()) {
                 try {
-                    createAnalyzerSettings(loadIndexSettings(), loadIndexMapping());
+                    createWithAvailableFilters(loadIndexSettings(), loadIndexMapping());
                 } catch (final OpenSearchStatusException e) {
                     if (!SuggestUtil.isResourceAlreadyExistsException(e)) {
                         throw e;
@@ -190,6 +194,45 @@ public class AnalyzerSettings {
         } catch (final IOException e) {
             throw new SuggestSettingsException("Failed to create mappings.");
         }
+    }
+
+    // Creates the analyzer settings index, without an optional token filter the search engine turns out not to have:
+    // one unknown filter type would otherwise fail the whole index, and so suggestions in every language.
+    private void createWithAvailableFilters(final String source, final String mappings) throws IOException {
+        try {
+            createAnalyzerSettings(source, mappings);
+        } catch (final OpenSearchException e) {
+            final String type = OPTIONAL_FILTER_TYPES.stream()
+                    .filter(t -> String.valueOf(e.getMessage()).contains("Unknown filter type [" + t + "]"))
+                    .findFirst()
+                    .orElse(null);
+            if (type == null) {
+                throw e;
+            }
+            logger.warn("The search engine has no {} token filter, so the analyzers are created without it: index={}."
+                    + " Install the plugin that provides it and delete the index to use it.", type, analyzerSettingsIndexName);
+            createAnalyzerSettings(removeFilterType(source, type), mappings);
+        }
+    }
+
+    // Removes the filters of the type from the definitions, and from the analyzers that use them.
+    private String removeFilterType(final String source, final String type) throws IOException {
+        final Map<String, Object> root = XContentHelper.convertToMap(new BytesArray(source), true, XContentType.JSON).v2();
+        final Map<?, ?> analysis = (Map<?, ?>) root.get("analysis");
+        final Map<?, ?> filters = (Map<?, ?>) analysis.get("filter");
+        final Set<Object> removed = filters.entrySet()
+                .stream()
+                .filter(e -> e.getValue() instanceof final Map<?, ?> definition && type.equals(definition.get("type")))
+                .map(e -> (Object) e.getKey())
+                .collect(Collectors.toSet());
+        filters.keySet().removeAll(removed);
+        for (final Object analyzer : ((Map<?, ?>) analysis.get("analyzer")).values()) {
+            if (analyzer instanceof final Map<?, ?> definition && definition.get("filter") instanceof final List<?> used) {
+                used.removeAll(removed);
+            }
+        }
+        final XContentBuilder builder = XContentFactory.jsonBuilder().map(root);
+        return BytesReference.bytes(builder).utf8ToString();
     }
 
     /**

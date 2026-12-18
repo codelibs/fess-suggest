@@ -62,6 +62,23 @@ public class AnalyzerSettingsTest {
     }
 
     @Test
+    public void test_init_dropsAFilterTheSearchEngineCannotProvide() throws Exception {
+        final String source = "{\"analysis\":{" + "\"filter\":{\"ko_pos\":{\"type\":\"nori_part_of_speech\",\"stoptags\":[\"E\"]}},"
+                + "\"analyzer\":{\"contents_analyzer\":{\"type\":\"custom\",\"tokenizer\":\"standard\","
+                + "\"filter\":[\"lowercase\",\"ko_pos\"]}}}}";
+        final AnalyzerSettings analyzerSettings = new AnalyzerSettings(server.client(), settings, "dropfilter") {
+            @Override
+            protected String loadIndexSettings() {
+                return source;
+            }
+        };
+
+        analyzerSettings.init();
+
+        assertTrue(analyzerSettings.getAnalyzerNames().contains("contents_analyzer"));
+    }
+
+    @Test
     public void test_defaultAnalyzer() {
         String text = "Fess (フェス) は「5 分で簡単に構築可能な全文検索サーバー」です。 Java 実行環境があればどの OS でも実行可能です。 Fess は Apache ライセンスで提供され、無料 (フリーソフト) でご利用いただけます。";
         SuggestAnalyzer analyzer = SuggestUtil.createDefaultAnalyzer(server.client(), settings);
