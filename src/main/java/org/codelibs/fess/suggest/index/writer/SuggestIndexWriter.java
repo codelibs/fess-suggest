@@ -21,6 +21,7 @@ import org.codelibs.fess.suggest.entity.SuggestItem;
 import org.codelibs.fess.suggest.exception.SuggestIndexException;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
 import org.codelibs.fess.suggest.util.SuggestUtil;
+import org.codelibs.fesen.opensearch.OpenSearchException;
 import org.codelibs.fesen.opensearch.action.bulk.BulkItemResponse;
 import org.codelibs.fesen.opensearch.action.bulk.BulkRequestBuilder;
 import org.codelibs.fesen.opensearch.action.bulk.BulkResponse;
@@ -107,8 +108,13 @@ public class SuggestIndexWriter implements SuggestWriter {
             multiGetRequestBuilder.add(new MultiGetRequest.Item(index, item.getId()));
         }
 
-        final MultiGetItemResponse[] responses = multiGetRequestBuilder.execute().actionGet(settings.getIndexTimeout()).getResponses();
-        // the HTTP client turns the rejection of a whole request into a response without items
+        final MultiGetItemResponse[] responses;
+        try {
+            responses = multiGetRequestBuilder.execute().actionGet(settings.getIndexTimeout()).getResponses();
+        } catch (final OpenSearchException e) {
+            throw new SuggestIndexException("Failed to read stored items from " + index + ": requested=" + items.length, e);
+        }
+        // fesen-httpclient 3.10 and earlier turn the rejection of a whole request into a response without items
         if (responses.length != items.length) {
             throw new SuggestIndexException(
                     "Failed to read stored items from " + index + ": requested=" + items.length + ", received=" + responses.length);

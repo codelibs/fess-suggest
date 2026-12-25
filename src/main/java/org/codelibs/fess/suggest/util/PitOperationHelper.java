@@ -24,6 +24,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.fess.suggest.exception.PitUnavailableException;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
+import org.codelibs.fesen.opensearch.OpenSearchStatusException;
 import org.codelibs.fesen.opensearch.action.search.CreatePitAction;
 import org.codelibs.fesen.opensearch.action.search.CreatePitRequest;
 import org.codelibs.fesen.opensearch.action.search.CreatePitResponse;
@@ -31,6 +32,7 @@ import org.codelibs.fesen.opensearch.action.search.SearchRequest;
 import org.codelibs.fesen.opensearch.action.search.SearchRequestBuilder;
 import org.codelibs.fesen.opensearch.action.search.SearchResponse;
 import org.codelibs.fesen.opensearch.common.unit.TimeValue;
+import org.codelibs.fesen.opensearch.core.rest.RestStatus;
 import org.codelibs.fesen.opensearch.index.query.QueryBuilder;
 import org.codelibs.fesen.opensearch.search.SearchHit;
 import org.codelibs.fesen.opensearch.search.builder.PointInTimeBuilder;
@@ -213,8 +215,16 @@ public final class PitOperationHelper {
                 request.routing((String) null);
             }
         }
-        final CreatePitResponse response =
-                client.execute(CreatePitAction.INSTANCE, createPitRequest).actionGet(settings.getSearchTimeout());
+        final CreatePitResponse response;
+        try {
+            response = client.execute(CreatePitAction.INSTANCE, createPitRequest).actionGet(settings.getSearchTimeout());
+        } catch (final OpenSearchStatusException e) {
+            if (e.status() == RestStatus.SERVICE_UNAVAILABLE) {
+                throw new PitUnavailableException("Failed to create a point in time on " + String.join(",", indices)
+                        + ": no shard is available. The shards of the index may be unassigned; check the cluster health.", e);
+            }
+            throw e;
+        }
         final String pitId = response.getId();
         if (pitId == null) {
             // partial PIT creation is allowed, so a PIT on indices none of whose shards are available is answered without an ID
