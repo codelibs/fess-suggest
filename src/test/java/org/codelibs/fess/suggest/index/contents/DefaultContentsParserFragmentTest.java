@@ -115,7 +115,7 @@ public class DefaultContentsParserFragmentTest {
 
     @Test
     public void test_c1_wordWithLetterIsKept() throws Exception {
-        assertEquals(List.of("ーメン", "ラー"), fragments(new DefaultContentsParser(), "ja", "ーメン", "ラー"));
+        assertEquals(List.of("メー", "ラー"), fragments(new DefaultContentsParser(), "ja", "メー", "ラー"));
     }
 
     @Test
@@ -199,7 +199,7 @@ public class DefaultContentsParserFragmentTest {
     @Test
     public void test_boundary_longerWordsAreKept() throws Exception {
         System.setProperty(PROP_SINGLE_HAN, "true");
-        assertEquals(List.of("あと", "日本", "com", "ーメン"), fragments(new DefaultContentsParser(), "ja", "あと", "日本", "com", "ーメン"));
+        assertEquals(List.of("あと", "日本", "com", "メール"), fragments(new DefaultContentsParser(), "ja", "あと", "日本", "com", "メール"));
     }
 
     @Test
@@ -351,6 +351,87 @@ public class DefaultContentsParserFragmentTest {
         System.setProperty(PROP_LATIN_SHORT, "false");
         System.setProperty(PROP_SINGLE_HAN, "false");
         assertEquals(List.of("ne", "月"), fragments(new DefaultContentsParser(), "ja", "ne", "月"));
+    }
+
+    // ============================================================
+    // Words that start with a small kana or a long vowel mark
+    // ============================================================
+
+    @Test
+    public void test_head_smallKanaAndChouonAreExcluded() throws Exception {
+        final DefaultContentsParser parser = new DefaultContentsParser();
+        for (final String head : "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮーｧｨｩｪｫｯｬｭｮｰ".split("")) {
+            assertEquals(head, List.of(), fragments(parser, "ja", head + "んぴ"));
+        }
+        assertEquals(31, parser.getExcludedFragmentCount(FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD));
+        for (final String lang : new String[] { null, "" }) {
+            assertEquals(lang, List.of(), fragments(parser, lang, "ゃんぴおんず", "ーム"));
+        }
+    }
+
+    @Test
+    public void test_head_otherWordsAreKept() throws Exception {
+        // ん, the small ka and ke, and a small kana or a long vowel mark not at the head.
+        final String[] terms = { "んだもしたん", "ンジャメナ", "ヶ月", "ヵ所", "ちゃんぴおんず", "ラー" };
+        assertEquals(List.of(terms), fragments(new DefaultContentsParser(), "ja", terms));
+    }
+
+    @Test
+    public void test_head_isKeptForOtherLanguagesAndWhenTheFilterIsDisabled() throws Exception {
+        assertEquals(List.of("ゃんぴ"), fragments(new DefaultContentsParser(), "en", "ゃんぴ"));
+
+        System.setProperty(PROP_FILTER, "false");
+        assertEquals(List.of("ゃんぴ"), fragments(new DefaultContentsParser(), "ja", "ゃんぴ"));
+    }
+
+    @Test
+    public void test_head_compoundWordIsDropped() throws Exception {
+        System.setProperty(PROP_COMPOUND, "true");
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        assertEquals(List.of(), compoundsOf(parser, "ゃんぴおんず", "仕事"));
+        // Checked after the long vowel mark at the head is removed.
+        assertEquals(List.of(), compoundsOf(parser, "ー", "ャ", "仕事"));
+        assertEquals(List.of("仕事ゃんぴおんず"), compoundsOf(parser, "仕事", "ゃんぴおんず"));
+        assertEquals(2, parser.getExcludedFragmentCount(FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD));
+    }
+
+    @Test
+    public void test_head_compoundWordIsKeptWhenTheFilterIsDisabled() throws Exception {
+        System.setProperty(PROP_COMPOUND, "true");
+        System.setProperty(PROP_FILTER, "false");
+
+        assertEquals(List.of("ゃんぴおんず仕事"), compoundsOf(new DefaultContentsParser(), "ゃんぴおんず", "仕事"));
+    }
+
+    @Test
+    public void test_head_compoundWordIsKeptForOtherLanguages() throws Exception {
+        System.setProperty(PROP_COMPOUND, "true");
+        final TokenizerStageResult stageResult = stageResult(List.of("ゃんぴおんず", "仕事"));
+        final FragmentStubAnalyzer analyzer = new FragmentStubAnalyzer(chunk -> List.of(), chunk -> stageResult);
+
+        assertEquals(List.of("ゃんぴおんず仕事"), texts(parse(new DefaultContentsParser(), analyzer, "en")));
+    }
+
+    @Test
+    public void test_head_wordWithNumberIsDropped() throws Exception {
+        System.setProperty(PROP_COMPOUND, "true");
+        final TokenizerStageResult stageResult = stageResult(stageToken("ャヒド", 0, "名詞-一般", null), stageToken("17", 3, "名詞-数", null));
+        final FragmentStubAnalyzer analyzer = new FragmentStubAnalyzer(chunk -> List.of(), chunk -> stageResult);
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        assertEquals(List.of(), texts(parse(parser, analyzer, "ja")));
+        assertEquals(1, parser.getExcludedFragmentCount(FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD));
+    }
+
+    @Test
+    public void test_head_searchWordsAndQueryLogsAreKept() throws Exception {
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        final SuggestItem item =
+                parseSearchWords(parser, FragmentStubAnalyzer.forSearchWords(), new String[] { "ja" }, new String[] { "ゃんぴおんず" });
+        assertNotNull(item);
+        assertEquals(List.of("ゃんぴおんず"), texts(parseQueryLog(parser, "content:ゃんぴおんず", FIELD)));
     }
 
     // ============================================================

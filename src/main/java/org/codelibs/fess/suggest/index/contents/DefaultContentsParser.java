@@ -119,11 +119,13 @@ import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.
  * <h2>Fragment filter</h2>
  * <p>{@link #parseDocument} does not make a candidate of a meaningless fragment (a token). A fragment is excluded when it consists only of
  * the small tsu and the long vowel marks ({@code ッ っ ー ｰ ｯ}), or has no letter or digit (a symbol, an emoji), whatever the language is.
- * When the language of the document is not set or is {@code ja}, a single ASCII letter or digit, and a single hiragana or katakana are
- * also excluded. The search words ({@link #parseSearchWords} and the words of the query logs, {@link #parseQueryLog}) are excluded only by
- * the first two rules (not by length), so that the history of searches such as {@code ai} and {@code 月} is kept. A query log field whose
- * words are all excluded makes no item. The symbol tokens and the tokens that consist only of the small tsu
- * and the long vowel marks at both ends of a compound word are removed.</p>
+ * When the language of the document is not set or is {@code ja}, a single ASCII letter or digit, and a single hiragana or katakana
+ * are also excluded, and so is a fragment or a compound word that starts with a small kana or a long vowel mark (for example {@code
+ * ゃんぴおんず}, which lacks its head). A word that starts with {@code ん} is kept, because some proper nouns do. The search words ({@link
+ * #parseSearchWords} and the words of the query logs, {@link #parseQueryLog}) are excluded only by the first two rules (not by
+ * length or by the head), so that the history of searches such as {@code ai} and {@code 月} is kept. A query log field whose words
+ * are all excluded makes no item. The symbol tokens and the tokens that consist only of the small tsu and the long vowel marks at
+ * both ends of a compound word are removed.</p>
  *
  * <p>System properties:</p>
  * <ul>
@@ -290,6 +292,8 @@ public class DefaultContentsParser implements ContentsParser {
         SINGLE_KANA,
         /** A single han character. Only when {@code fess.suggest.fragment.single.han.enabled} is true. */
         SINGLE_HAN,
+        /** A word that starts with a small kana or a long vowel mark. Only documents (fragments and compound words). */
+        SMALL_KANA_OR_CHOUON_HEAD,
         /** An inflected form of a {@code 形容詞-自立} (not the basic form), such as {@code なかっ}. Only documents, and only when {@code fess.suggest.fragment.inflection.enabled} is true. */
         INFLECTION_FORM
     }
@@ -308,6 +312,10 @@ public class DefaultContentsParser implements ContentsParser {
 
     /** The small tsu and the long vowel marks. The long vowel mark is a letter, so it is not excluded by the symbol rule. */
     private static final Set<Integer> SOKUON_CHOUON_CODE_POINTS = Set.of((int) 'ッ', (int) 'っ', (int) 'ー', (int) 'ｰ', (int) 'ｯ');
+
+    /** The small kana and the long vowel marks. A Japanese word does not start with them. */
+    private static final Set<Integer> SMALL_KANA_AND_CHOUON_CODE_POINTS =
+            "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮーｧｨｩｪｫｯｬｭｮｰ".codePoints().boxed().collect(Collectors.toUnmodifiableSet());
 
     private final int maxAnalyzedContentLength;
 
@@ -437,7 +445,8 @@ public class DefaultContentsParser implements ContentsParser {
     }
 
     /**
-     * Returns the number of the fragments of documents that were not made candidates by the fragment filter, for the given reason.
+     * Returns the number of the fragments (and, for {@link FragmentExclusion#SMALL_KANA_OR_CHOUON_HEAD}, compound words) of
+     * documents that were not made candidates by the fragment filter, for the given reason.
      *
      * @param reason the reason
      * @return the number of fragments
@@ -638,7 +647,7 @@ public class DefaultContentsParser implements ContentsParser {
         if (languageIndependentReason != null) {
             return languageIndependentReason;
         }
-        // The length rules are for the Japanese analysis. For another language, whether a short word is a word is unknown.
+        // The length and head rules are for the Japanese analysis. For another language, whether such a string is a word is unknown.
         final boolean japaneseOrUnspecified = lang == null || lang.isEmpty() || "ja".equals(lang);
         if (!japaneseOrUnspecified) {
             return null;
@@ -656,6 +665,9 @@ public class DefaultContentsParser implements ContentsParser {
             if (singleHanEnabled && script == Character.UnicodeScript.HAN) {
                 return FragmentExclusion.SINGLE_HAN;
             }
+        }
+        if (startsWithSmallKanaOrChouon(word)) {
+            return FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD;
         }
         if (latinShortEnabled && codePoints.length == 2
                 && Arrays.stream(codePoints).allMatch(DefaultContentsParser::isAsciiLetterOrDigit)) {
@@ -676,6 +688,11 @@ public class DefaultContentsParser implements ContentsParser {
             return FragmentExclusion.SYMBOL_ONLY;
         }
         return null;
+    }
+
+    // Such a word lacks its head (for example ゃんぴおんず of ちゃんぴおんず). ん is not included, because some proper nouns start with it.
+    private static boolean startsWithSmallKanaOrChouon(final String word) {
+        return SMALL_KANA_AND_CHOUON_CODE_POINTS.contains(word.codePointAt(0));
     }
 
     private static boolean isSokuonChouonOnly(final String word) {
@@ -952,6 +969,13 @@ public class DefaultContentsParser implements ContentsParser {
                 try {
                     final List<SuggestItem> extractedItems = new ArrayList<>();
                     for (final CompoundWord compoundWord : extraction.get()) {
+                        // The whole word is dropped: its head is broken, so the boundary of the rest is not reliable either.
+                        final FragmentExclusion exclusion =
+                                fragmentFilterEnabled ? findFragmentExclusion(compoundWord.surface, lang) : null;
+                        if (exclusion == FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD) {
+                            excludedFragmentCounts.get(exclusion).incrementAndGet();
+                            continue;
+                        }
                         extractedItems.add(createDocumentItem(compoundWord.surface, compoundWord.reading, field, lang, tags, roles,
                                 readingConverter, contentsReadingConverter));
                     }
