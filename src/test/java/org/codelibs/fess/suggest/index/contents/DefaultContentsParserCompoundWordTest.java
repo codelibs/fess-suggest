@@ -283,7 +283,8 @@ public class DefaultContentsParserCompoundWordTest {
                 tok("年度", 3, 5, "名詞-接尾-助数詞", "ネンド"));
 
         assertEquals(List.of(), compoundWords(new DefaultContentsParser(), manEn, "3000万円", "令和"));
-        assertEquals(List.of(), compoundWords(new DefaultContentsParser(), reiwa, "令和5年度", "令和"));
+        // A number is joined with 年度.
+        assertEquals(List.of("令和5年度"), compoundWords(new DefaultContentsParser(), reiwa, "令和5年度", "令和"));
     }
 
     @Test
@@ -651,7 +652,7 @@ public class DefaultContentsParserCompoundWordTest {
     }
 
     @Test
-    public void test_degradation_failureWhileCreatingItemsDiscardsTheChunk() throws Exception {
+    public void test_degradation_failureWhileCreatingItemsDiscardsTheCompoundWords() throws Exception {
         final StubAnalyzer analyzer = StubAnalyzer.fixed("新型コロナ", tok("新型", 0, 2, "名詞-一般", "シンガタ"), tok("コロナ", 2, 5, "名詞-一般", "コロナ"));
         final ReadingConverter failing = new ReadingConverter() {
             @Override
@@ -1633,6 +1634,382 @@ public class DefaultContentsParserCompoundWordTest {
     }
 
     // ============================================================
+    // Words with numbers
+    // ============================================================
+
+    @Test
+    public void test_numeric_modelNumbersAndYears() throws Exception {
+        assertMeasured("iPhone:G 17:N", "iphone17");
+        assertMeasured("G:G 7:N", "g7");
+        assertMeasured("IPv:G 6:N", "ipv6");
+        assertMeasured("5:N G:O", "5g");
+        assertMeasured("100:N MB:O", "100mb");
+        assertMeasured("令和:R 8:N 年:C", "令和8年");
+        assertMeasured("2026:N 年:C", "2026年");
+        assertMeasured("2026:N 年度:C 予算:G", "2026年度予算");
+        assertMeasured("R:G 8:N 年:C", "r8年");
+        // The words of nouns are kept, and the word with the number is added.
+        assertMeasured("2025:N 東京:A オリンピック:G", "東京オリンピック", "2025東京オリンピック");
+        assertMeasured("iPhone:G 17:N Pro:O", "iphone17pro");
+        assertMeasured("COVID:O -:V 19:N", "covid-19");
+        assertMeasured("第:F 3:N 世代:G", "3世代");
+        assertMeasured("内線:G 1234:N", "内線1234");
+    }
+
+    @Test
+    public void test_numeric_decades() throws Exception {
+        assertMeasured("1980:N 年代:C", "1980年代");
+        assertMeasured("2030:N 年代:C 予測:V", "2030年代予測");
+        // Used up to the decade, like a year.
+        assertMeasured("1980:N 年代:C 12:N 月:G", "1980年代");
+    }
+
+    @Test
+    public void test_numeric_currencyBeforeNumber() throws Exception {
+        assertMeasured("価格:G ¥:V 3000:N");
+        assertMeasured("価格:G $:V 100:N");
+        assertMeasured("＄:K 100:N セール:G");
+        assertMeasured("JPY:G 3000:N");
+        assertMeasured("USD:G 3000:N");
+        assertMeasured("EUR:G 100:N");
+    }
+
+    @Test
+    public void test_numeric_currencyAfterNumber() throws Exception {
+        assertMeasured("価格:G 100:N _:W 円:G");
+        assertMeasured("価格:G 100:N ユーロ:G");
+        assertMeasured("価格:G 100:N $:V");
+        assertMeasured("価格:G 100:N ＄:K");
+        assertMeasured("3000:N JPY:O");
+        assertMeasured("3000:N USD:O");
+        assertMeasured("100:N EUR:O");
+        assertMeasured("100:N yen:O");
+        assertMeasured("100:N US:G $:V");
+        assertMeasured("価格:G 100:N US:G $:V");
+    }
+
+    @Test
+    public void test_numeric_dollarNamesAfterNumberAreCurrencies() throws Exception {
+        assertMeasured("価格:G 100:N _:W ドル:G");
+        assertMeasured("WiFi:G 100:N ドル:C");
+        assertMeasured("価格:G 100:N 米ドル:G");
+        assertMeasured("価格:G 100:N 香港ドル:G");
+        // Without the white space, these are counters, which are excluded whether they are listed or not.
+        assertMeasured("価格:G 100:N カナダドル:C");
+        assertMeasured("価格:G 100:N _:W カナダドル:G");
+        assertMeasured("価格:G 100:N シンガポールドル:C");
+        // After a white space, it is split into the country and the dollar, which are a word of nouns.
+        assertMeasured("価格:G 100:N _:W シンガポール:L ドル:G", "シンガポールドル");
+        assertMeasured("価格:G 100:N オーストラリアドル:G");
+        assertMeasured("価格:G 100:N バミューダドル:G");
+        assertMeasured("価格:G 100:N ケイマンドル:G");
+    }
+
+    @Test
+    public void test_numeric_dollarAfterCountryOrCodeIsCurrency() throws Exception {
+        // The first word is a word of nouns, which is not changed.
+        assertMeasured("価格:G 100:N 台湾:L ドル:G", "台湾ドル");
+        assertMeasured("価格:G 100:N 豪:L ドル:G", "豪ドル");
+        assertMeasured("価格:G 100:N US:G ドル:G", "usドル");
+        assertMeasured("価格:G 100:N NZ:G ドル:G", "nzドル");
+        assertMeasured("価格:G 100:N HK:G ドル:G", "hkドル");
+        assertMeasured("価格:G 100:N 新:Q 台湾:L ドル:G", "台湾ドル");
+        assertMeasured("100:N US:G ＄:K");
+    }
+
+    @Test
+    public void test_numeric_wordOnlyEndingWithDollarIsNotCurrency() throws Exception {
+        assertMeasured("2025:N アイドル:G", "2025アイドル");
+    }
+
+    @Test
+    public void test_numeric_currencyFollowedByNumberIsNotOfTheModelNumber() throws Exception {
+        assertMeasured("iPhone:G 17:N _:W ￥:K 159:N ,:V 800:N", "iphone17");
+        assertMeasured("iPhone:G 17:N ￥:K 159800:N", "iphone17");
+        assertMeasured("iPhone:G 17:N _:W JPY:G 159800:N", "iphone17");
+        assertMeasured("iPhone:G 17:N _:W USD:O _:W 999:N", "iphone17");
+        assertMeasured("G:G 7:N €:V 100:N", "g7");
+    }
+
+    @Test
+    public void test_numeric_amountFollowedByAnotherNumberIsNotGenerated() throws Exception {
+        assertMeasured("価格:G 100:N €:V _:W 200:N €:V");
+        assertMeasured("価格:G 100:N €:V 200:N €:V");
+        assertMeasured("価格:G 3:N ,:V 000:N JPY:O _:W 5:N 点:C");
+        assertMeasured("価格:G 100:N EUR:O _:W 2:N 個:C");
+        assertMeasured("100:N US:G $:V _:W 2026:N 年:C");
+        assertMeasured("価格:G 100:N US:G $:V 200:N");
+    }
+
+    @Test
+    public void test_numeric_modelNumberBeforeAPriceIsKept() throws Exception {
+        assertMeasured("iPhone:G 17:N _:W ￥:K 159:N ,:V 800:N", "iphone17");
+        assertMeasured("Galaxy:O _:W S:G 25:N _:W €:V 899:N", "s25");
+    }
+
+    @Test
+    public void test_numeric_bracketsDoNotConnectNumbers() throws Exception {
+        // The amount or the date in the brackets must not take the model number before them.
+        assertMeasured("iPhone:G 17:N ( 3000:N 円:C )", "iphone17");
+        // 月開催 is a compound word of nouns, which is not changed.
+        assertMeasured("G:G 7:N ( 12:N 月:G 開催 )", "月開催", "g7");
+    }
+
+    @Test
+    public void test_numeric_currencyAfterWhiteSpaceIsNotOfTheModelNumber() throws Exception {
+        assertMeasured("iPhone:G 17:N _:W 円:G", "iphone17");
+        assertMeasured("iPhone:G 17:N _:W ￥:K", "iphone17");
+        // Without a white space, it is an amount.
+        assertMeasured("iPhone:G 17:N €:V");
+    }
+
+    @Test
+    public void test_numeric_currencyCounterAndMonthTokensAreNotJoined() throws Exception {
+        // The first word of each is a word of nouns, which is not changed.
+        assertMeasured("50:N ユーロ:G iPhone:G 17:N", "ユーロiphone", "iphone17");
+        assertMeasured("12:N 月:G 発売:V iPhone:G 17:N", "月発売iphone", "発売iphone17");
+        assertMeasured("第:F 3:N 回:C 大会:G iPhone:G 17:N", "大会iphone", "大会iphone17");
+    }
+
+    @Test
+    public void test_numeric_longVowelMarksBetweenNumbersAreSymbols() throws Exception {
+        assertMeasured("03:N ー:G 1234:N ー:G 5678:N");
+        assertMeasured("11:N ｰ:G 13:N ｰ:G 2:N");
+        // 11ー22 is one group, so the counter after it excludes the whole group.
+        assertMeasured("コード:G 11:N ー:G 22:N 番:C");
+    }
+
+    @Test
+    public void test_numeric_rangesCutTheWords() throws Exception {
+        assertMeasured("2020:N 年:C ～:V 2025:N 年:C", "2020年", "2025年");
+        assertMeasured("2020:N 年:C ~:V 2025:N 年:C", "2020年", "2025年");
+        assertMeasured("会期:G 1:N ~:V 2:N");
+    }
+
+    @Test
+    public void test_numeric_numberBeforeWordStartingWithMonthIsADate() throws Exception {
+        // 月利用分 and 月間監督賞 are words of nouns, which are not changed.
+        assertMeasured("12:N 月利:G 用:S 分:S", "月利用分");
+        assertMeasured("J:G 1:N 月間:G 監督:V 賞:S", "月間監督賞");
+    }
+
+    @Test
+    public void test_numeric_numbersAndSymbolsOnly() throws Exception {
+        assertMeasured("2026:N");
+        assertMeasured("03:N -:V 1234:N -:V 5678:N");
+        assertMeasured("1:N ,:V 234:N");
+        assertMeasured("3:N .:V 14:N");
+        assertMeasured("三:N 千:N");
+    }
+
+    @Test
+    public void test_numeric_amounts() throws Exception {
+        assertMeasured("3000:N 万:N 円:C");
+        assertMeasured("100:N 億:N ドル:C");
+        assertMeasured("100:N 円:C");
+        assertMeasured("価格:G 3:N ,:V 000:N 円:C");
+        assertMeasured("3000:N ドル:C");
+        assertMeasured("¥:V 3000:N");
+        assertMeasured("$:V 100:N");
+        assertMeasured("US:O $:V 100:N");
+        assertMeasured("100:N 円:C ショップ:G");
+        assertMeasured("50:N ユーロ:G");
+        assertMeasured("3000:N JPY:O");
+        assertMeasured("USD:G 3000:N");
+        // 価格usd is a word of nouns, which is not changed.
+        assertMeasured("価格:G USD:G 3000:N", "価格usd");
+        // The currency before the number is not a part of the word before it.
+        assertMeasured("G:G 7:N 価格:G USD:G 3000:N", "価格usd", "g7価格");
+    }
+
+    @Test
+    public void test_numeric_amountsWithCurrencySymbolsOrLowerCaseAreNotGenerated() throws Exception {
+        // € is a 名詞-サ変接続 token, so it is a word of nouns that is removed as a symbol at the end.
+        assertMeasured("価格:G €:V 100:N");
+        assertMeasured("￥:K 3000:N セール:G");
+        assertMeasured("usd:G 3000:N");
+        assertMeasured("価格:G 100:N €:V");
+        assertMeasured("価格:G 100:N _:W €:V");
+        assertMeasured("価格:G 100:N ￥:K");
+        assertMeasured("価格:G 100:N _:W ￥:K");
+    }
+
+    @Test
+    public void test_numeric_amountWithCurrencyAfterOneWhiteSpaceIsNotGenerated() throws Exception {
+        assertMeasured("価格:G 3:N ,:V 000:N _:W 円:G");
+    }
+
+    @Test
+    public void test_numeric_whiteSpaceAndPunctuationSeparateNumbers() throws Exception {
+        assertMeasured("iPhone:G 17:N 、:T 3000:N 円:C", "iphone17");
+        assertMeasured("iPhone:G 17:N _:W 3000:N 円:C", "iphone17");
+        assertMeasured("iPhone:G 17:N 。:P 3000:N 円:C", "iphone17");
+    }
+
+    @Test
+    public void test_numeric_datesAndRanges() throws Exception {
+        assertMeasured("2026:N 年:C 12:N 月:G 27:N 日:C", "2026年");
+        assertMeasured("12:N 月:G 27:N 日:C");
+        assertMeasured("2026:N /:V 12:N /:V 27:N");
+        assertMeasured("12:N /:V 27:N 開催:V");
+        assertMeasured("12:N ／:K 27:N 開催:V");
+        assertMeasured("価格:G 3000:N 〜:K 5000:N 円:C");
+        assertMeasured("価格:G 3000:N ～:V 5000:N 円:C");
+        assertMeasured("会期:G 1:N 〜:K 2:N 年:C");
+        assertMeasured("Windows:G 10:N /:V 11:N 版:C");
+        assertMeasured("2026:N 年:C 3:N D:G プリンタ:G", "dプリンタ", "2026年", "3dプリンタ");
+    }
+
+    @Test
+    public void test_numeric_counters() throws Exception {
+        assertMeasured("3:N 号:S");
+        assertMeasured("10:N 人:C");
+        assertMeasured("第:F 3:N 回:C 大会:G");
+        assertMeasured("10:N 年間:C");
+        assertMeasured("3:N 年生:C");
+        assertMeasured("番号:G 3:N 号:S");
+        assertMeasured("PS:G 5:N 本:C");
+    }
+
+    @Test
+    public void test_numeric_countersAndDatesAfterModelNumber() throws Exception {
+        assertMeasured("iPhone:G 17:N 台:C");
+        assertMeasured("NHK:G 27:N 日:C 放送:V");
+        // 月号 is a word of nouns, which is not changed.
+        assertMeasured("ABC:G 12:N 月:G 号:S", "月号");
+    }
+
+    @Test
+    public void test_numeric_dateUnitIsNotTreatedAsSuffixOfModelNumber() throws Exception {
+        // Not measured: the dictionary can give 日 a suffix other than a counter, which must not make nhk27.
+        assertMeasured("NHK:G 27:N 日:S");
+    }
+
+    @Test
+    public void test_numeric_kanjiNumerals() throws Exception {
+        assertMeasured("令和:R 八:N 年:C");
+        assertMeasured("会員:G 3:N 万:N 突破:V");
+        assertMeasured("人類:G 3:N 万:N 年:C");
+        assertMeasured("3:N 万:N 年:C");
+    }
+
+    @Test
+    public void test_numeric_suffixAfterModelNumber() throws Exception {
+        assertMeasured("G:G 7:N 版:C", "g7");
+        // The suffix starts a new run, as for the words of nouns.
+        assertMeasured("iPhone:G 17:N 用:S ケース:G", "用ケース", "iphone17");
+        assertMeasured("Python:G 3:N .:V 12:N 版:C", "python3.12");
+    }
+
+    @Test
+    public void test_numeric_runsAreCutByTheSamePartsAsNouns() throws Exception {
+        assertMeasured("G:G 7:N _:W iPhone:G 17:N", "g7", "iphone17");
+        assertMeasured("G:G 7:N (:V iPhone:G 17:N )", "g7", "iphone17");
+        assertMeasured("価格:G _:W 3000:N");
+    }
+
+    @Test
+    public void test_numeric_limits() throws Exception {
+        // The tokens of this test are not measured: they are made to hit the limits.
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        assertEquals(List.of("あいうえ", "あいうえ5"), compoundsOfMeasured(parser, "あい:G うえ:G 5:N"));
+        assertEquals(List.of("a1b2c"), compoundsOfMeasured(parser, "a:G 1:N b:G 2:N c:G"));
+        assertEquals(0, parser.getDegradedChunkCount(CompoundDegradation.OVER_LIMIT));
+        assertEquals(List.of(), compoundsOfMeasured(parser, "a:G 1:N b:G 2:N c:G 3:N"));
+        assertEquals(1, parser.getDegradedChunkCount(CompoundDegradation.OVER_LIMIT));
+
+        final String word = "a".repeat(18);
+        assertEquals(List.of(word + "12"), compoundsOfMeasured(parser, word + ":G 12:N"));
+        assertEquals(List.of(), compoundsOfMeasured(parser, word + ":G 123:N"));
+    }
+
+    @Test
+    public void test_numeric_singleTokenWithNumberIsNotGeneratedTwice() throws Exception {
+        // Not measured: another dictionary can have iPhone17 as one token.
+        assertMeasured("iPhone17:O");
+        assertMeasured("iPhone17:O Pro:G", "iphone17pro");
+    }
+
+    @Test
+    public void test_numeric_itemHasSurfaceAsReadingOfNumber() throws Exception {
+        final StubAnalyzer analyzer =
+                onlyCompoundWords("2026年", tokenWithoutReading("2026", 0, 4, "名詞-数"), tok("年", 4, 5, "名詞-接尾-助数詞", "ネン"));
+        final RecordingReadingConverter contentsReadingConverter = new RecordingReadingConverter("C:");
+
+        final List<SuggestItem> items = new DefaultContentsParser().parseDocument(document("2026年"), new String[] { FIELD }, new String[0],
+                "role", "lang", new RecordingReadingConverter("R:"), contentsReadingConverter, new NormalizerChain(), analyzer);
+
+        assertEquals(List.of("C:2026ネン", "2026年"), Arrays.asList(items.get(0).getReadings()[0]));
+        assertEquals(1, items.get(0).getDocFreq());
+    }
+
+    @Test
+    public void test_numeric_disabled() throws Exception {
+        System.setProperty(PROP_ENABLED, "false");
+
+        assertMeasured("iPhone:G 17:N");
+    }
+
+    @Test
+    public void test_numeric_failureKeepsTheFragmentsAndTheWordsOfNouns() throws Exception {
+        assertFailureKeepsTheOtherWords("2025トウキョウオリンピック", "東京オリンピック");
+    }
+
+    @Test
+    public void test_numeric_failureOfNounsKeepsTheFragmentsAndTheWordsWithNumbers() throws Exception {
+        assertFailureKeepsTheOtherWords("トウキョウオリンピック", "2025東京オリンピック");
+    }
+
+    private void assertFailureKeepsTheOtherWords(final String failingReading, final String keptWord) throws IOException {
+        final StubAnalyzer analyzer = StubAnalyzer.fixed("2025東京オリンピック", tokenWithoutReading("2025", 0, 4, "名詞-数"),
+                tok("東京", 4, 6, "名詞-固有名詞-地域-一般", "トウキョウ"), tok("オリンピック", 6, 12, "名詞-一般", "オリンピック"));
+        final ReadingConverter failing = new RecordingReadingConverter("C:") {
+            @Override
+            public List<String> convert(final String text, final String field, final String... lang) {
+                if (text.equals(failingReading)) {
+                    throw new IllegalStateException("convert failed");
+                }
+                return super.convert(text, field, lang);
+            }
+        };
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        final List<SuggestItem> items = parser.parseDocument(document("2025東京オリンピック"), new String[] { FIELD }, new String[0], "role",
+                "lang", failing, failing, new NormalizerChain(), analyzer);
+
+        assertEquals(List.of("東京", "オリンピック", keptWord), texts(items));
+        assertEquals(1, parser.getDegradedChunkCount(CompoundDegradation.FAILURE));
+        assertEquals(1, parser.getCompoundChunkCount());
+        assertEquals(1, parser.getCompoundWordCount());
+    }
+
+    @Test
+    public void test_numeric_failureDiscardsAllTheWordsWithNumbersOfTheChunk() throws Exception {
+        final StubAnalyzer analyzer = onlyCompoundWords("東京オリンピック G7 iPhone17", tok("東京", 0, 2, "名詞-固有名詞-地域-一般", "トウキョウ"),
+                tok("オリンピック", 2, 8, "名詞-一般", "オリンピック"), tok(" ", 8, 9, "記号-空白", " "), tok("G", 9, 10, "名詞-一般", "G"),
+                tokenWithoutReading("7", 10, 11, "名詞-数"), tok(" ", 11, 12, "記号-空白", " "), tok("iPhone", 12, 18, "名詞-一般", "iPhone"),
+                tokenWithoutReading("17", 18, 20, "名詞-数"));
+        final ReadingConverter failing = new RecordingReadingConverter("C:") {
+            @Override
+            public List<String> convert(final String text, final String field, final String... lang) {
+                // The reading of the second word with a number, after the first one is converted.
+                if (text.equals("iPhone17")) {
+                    throw new IllegalStateException("convert failed");
+                }
+                return super.convert(text, field, lang);
+            }
+        };
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        final List<SuggestItem> items = parser.parseDocument(document("東京オリンピック G7 iPhone17"), new String[] { FIELD }, new String[0],
+                "role", "lang", failing, failing, new NormalizerChain(), analyzer);
+
+        assertEquals(List.of("東京オリンピック"), texts(items));
+        assertEquals(1, parser.getCompoundWordCount());
+    }
+
+    // ============================================================
     // Settings
     // ============================================================
 
@@ -1742,6 +2119,40 @@ public class DefaultContentsParserCompoundWordTest {
 
     private static AnalyzeToken tokenWithoutPartOfSpeech(final String term, final int startOffset, final int endOffset) {
         return new AnalyzeToken(term, 0, startOffset, endOffset, 1, "word", Map.of());
+    }
+
+    /** The parts of speech of the codes used by {@link #compoundsOfMeasured}. */
+    private static final Map<String, String> PART_OF_SPEECH_CODES =
+            Map.ofEntries(Map.entry("G", "名詞-一般"), Map.entry("R", "名詞-固有名詞-一般"), Map.entry("O", "名詞-固有名詞-組織"),
+                    Map.entry("A", "名詞-固有名詞-地域-一般"), Map.entry("V", "名詞-サ変接続"), Map.entry("N", "名詞-数"), Map.entry("C", "名詞-接尾-助数詞"),
+                    Map.entry("S", "名詞-接尾-一般"), Map.entry("F", "接頭詞-数接続"), Map.entry("K", "記号-一般"), Map.entry("T", "記号-読点"),
+                    Map.entry("P", "記号-句点"), Map.entry("W", "記号-空白"), Map.entry("L", "名詞-固有名詞-地域-国"), Map.entry("Q", "接頭詞-名詞接続"));
+
+    private static void assertMeasured(final String measuredTokens, final String... expected) throws IOException {
+        final DefaultContentsParser parser = new DefaultContentsParser();
+        assertEquals(measuredTokens, List.of(expected), compoundsOfMeasured(parser, measuredTokens));
+        // A failure also gives no word, so it must not pass as an exclusion.
+        assertEquals(measuredTokens, 0, parser.getDegradedChunkCount(CompoundDegradation.FAILURE));
+    }
+
+    /**
+     * The compound words generated from adjacent tokens, given as measured by the tokenizer: {@code surface:code} separated by spaces
+     * (see {@link #PART_OF_SPEECH_CODES}). {@code _} is a white space token, and a token without code is a 名詞-サ変接続 token.
+     * A number has no reading. The fragments are not generated.
+     */
+    private static List<String> compoundsOfMeasured(final DefaultContentsParser parser, final String measuredTokens) throws IOException {
+        final List<AnalyzeToken> tokens = new ArrayList<>();
+        final StringBuilder text = new StringBuilder();
+        for (final String measured : measuredTokens.split(" ")) {
+            final String[] parts = measured.split(":(?=[A-Z]$)");
+            final String surface = parts[0].equals("_") ? " " : parts[0];
+            final String partOfSpeech = PART_OF_SPEECH_CODES.get(parts.length == 1 ? "V" : parts[1]);
+            final int start = text.length();
+            text.append(surface);
+            tokens.add("名詞-数".equals(partOfSpeech) ? tokenWithoutReading(surface, start, text.length(), partOfSpeech)
+                    : tok(surface, start, text.length(), partOfSpeech, surface));
+        }
+        return texts(parse(parser, onlyCompoundWords(text.toString(), tokens.toArray(AnalyzeToken[]::new)), text.toString()));
     }
 
     /** Adjacent 名詞-一般 tokens; the char-filtered text is the joined surfaces. */

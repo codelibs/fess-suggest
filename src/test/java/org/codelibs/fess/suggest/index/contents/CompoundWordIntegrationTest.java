@@ -300,6 +300,67 @@ public class CompoundWordIntegrationTest {
         }
     }
 
+    @Test
+    public void test_wordsWithNumbersAreGenerated() throws Exception {
+        assertWordsWithNumbers("iPhone17", "iphone17");
+        assertWordsWithNumbers("G7", "g7");
+        assertWordsWithNumbers("IPv6", "ipv6");
+        assertWordsWithNumbers("5G", "5g");
+        assertWordsWithNumbers("100MB", "100mb");
+        assertWordsWithNumbers("ｉＰｈｏｎｅ１７", "iphone17");
+        assertWordsWithNumbers("令和8年", "令和8年");
+        assertWordsWithNumbers("2026年", "2026年");
+        assertWordsWithNumbers("2026年12月27日", "2026年");
+        assertWordsWithNumbers("2026年度予算", "2026年度予算");
+        assertWordsWithNumbers("1980年代", "1980年代");
+        assertWordsWithNumbers("2025東京オリンピック", "2025東京オリンピック");
+        assertWordsWithNumbers("iPhone17用", "iphone17");
+        assertWordsWithNumbers("G7版", "g7");
+        assertWordsWithNumbers("iPhone17、3000円", "iphone17");
+        assertWordsWithNumbers("iPhone17 3000円", "iphone17");
+        assertWordsWithNumbers("iPhone17 ￥159,800", "iphone17");
+        assertWordsWithNumbers("Galaxy S25 €899", "s25");
+        assertWordsWithNumbers("iPhone17(3000円)", "iphone17");
+        assertWordsWithNumbers("iPhone17（3000円）", "iphone17");
+        assertWordsWithNumbers("G7【12月開催】", "g7");
+        assertWordsWithNumbers("2020年～2025年", "2020年", "2025年");
+        assertWordsWithNumbers("2025アイドル", "2025アイドル");
+        // The word of nouns is kept.
+        assertTrue(texts(parse(new DefaultContentsParser(), "2025東京オリンピック", "ja")).contains("東京オリンピック"));
+    }
+
+    @Test
+    public void test_numbersAmountsDatesAndCountersAreNotGenerated() throws Exception {
+        // Except for the first ones, which are only numbers and symbols, each has a word next to the number, so that a word with
+        // the number is generated if the rule for it is missing.
+        for (final String text : new String[] { "2026", "1,234", "3.14", "03-1234-5678", "03ー1234ー5678", "開催2026/12/27", "開催12/27",
+                "開催12／27", "予算3000万円", "価格100円", "価格3,000円", "価格3,000 円", "価格3000ドル", "価格100米ドル", "価格100香港ドル", "価格100US$", "価格100yen",
+                "価格¥3000", "価格＄100", "価格EUR100", "価格€100", "価格100€", "￥3000セール", "usd3000", "価格3000〜5000円", "番号3号", "会員10人", "大会3回",
+                "会期10年間", "会員3万突破", "12月利用分", "NHK27日放送", "iPhone17台", "価格100€ 200€", "価格100€200€", "価格3,000JPY 5点", "価格100EUR 2個",
+                "100US$ 2026年", "価格100US$200" }) {
+            assertWordsWithNumbers(text);
+        }
+        // Kanji numerals are not digits, so checked by the word.
+        assertFalse(texts(parse(new DefaultContentsParser(), "令和八年", "ja")).contains("令和八年"));
+    }
+
+    /**
+     * Checks the candidates that have a number. With the Japanese analyzer, neither the fragments nor the words of nouns have a number,
+     * so they are all words with numbers.
+     */
+    private void assertWordsWithNumbers(final String text, final String... expected) throws IOException {
+        final DefaultContentsParser parser = new DefaultContentsParser();
+
+        final List<String> wordsWithNumbers = texts(parse(parser, text, "ja")).stream()
+                .filter(word -> word.chars().anyMatch(Character::isDigit))
+                .collect(Collectors.toList());
+
+        assertEquals(text, List.of(expected), wordsWithNumbers);
+        assertEquals(text, 0, parser.getDegradedChunkCount(CompoundDegradation.STAGE_UNAVAILABLE));
+        assertEquals(text, 0, parser.getDegradedChunkCount(CompoundDegradation.TEXT_MISMATCH));
+        assertEquals(text, 0, parser.getDegradedChunkCount(CompoundDegradation.FAILURE));
+    }
+
     private List<SuggestItem> parse(final DefaultContentsParser parser, final String text) throws IOException {
         return parse(parser, text, null);
     }
