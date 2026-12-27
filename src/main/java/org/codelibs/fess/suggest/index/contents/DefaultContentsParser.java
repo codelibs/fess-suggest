@@ -18,6 +18,7 @@ package org.codelibs.fess.suggest.index.contents;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -27,6 +28,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -64,6 +68,12 @@ import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.
  * Only runs of 2 to {@code fess.suggest.compound.max.tokens} tokens whose surface is at most
  * {@code fess.suggest.compound.max.length} characters are used, and sub-sequences of a longer run are not generated.
  * A compound word that cannot be confirmed to exist in the char-filtered text is not generated.</p>
+ *
+ * <p>Words with numbers (for example {@code iphone17}, {@code 令和8年}) are extracted apart from the compound words of nouns, so that
+ * those are not changed. In addition to the target nouns, a run has the numbers of ASCII digits and {@code 年} / {@code 年度} / {@code 年代} just
+ * after them, and only a run that has such a number and a token other than numbers and symbols (including the long vowel marks) is used.
+ * Prices, ranges, dates below the year, and numbers with counters are excluded. A failure of one of the two extractions keeps the words
+ * of the other.</p>
  *
  * <p>System properties:</p>
  * <ul>
@@ -170,6 +180,61 @@ public class DefaultContentsParser implements ContentsParser {
     /** Exact match with the part of speech given by the tokenizer. Includes the adjectival-noun stems (名詞-形容動詞語幹, e.g. 健康 in 健康診断). Numbers, counters and non-nouns are not included. */
     private static final Set<String> COMPOUND_PARTS_OF_SPEECH = Set.of("名詞-一般", "名詞-サ変接続", "名詞-固有名詞-一般", "名詞-固有名詞-人名-一般", "名詞-固有名詞-人名-姓",
             "名詞-固有名詞-人名-名", "名詞-固有名詞-組織", "名詞-固有名詞-地域-一般", "名詞-固有名詞-地域-国", "名詞-接尾-一般", "名詞-接尾-サ変接続", "名詞-接尾-地域", "名詞-形容動詞語幹");
+
+    /** The part of speech of the numbers, both of digits and of kanji numerals. */
+    private static final String NUMBER = "名詞-数";
+
+    /** The prefix of the parts of speech of the suffixes, including the counters. */
+    private static final String SUFFIX_PREFIX = "名詞-接尾";
+
+    private static final String COUNTER = "名詞-接尾-助数詞";
+
+    /** The only counter that can follow a model number (G7版), because it does not count the number. */
+    private static final String VERSION = "版";
+
+    /** The only suffixes that are joined with a number. */
+    private static final Set<String> YEAR_SUFFIXES = Set.of("年", "年度", "年代");
+
+    /**
+     * The currencies written before an amount, in upper case (the case is ignored). Checked by the surface, because the part of speech
+     * varies. The full-width yen sign is not converted by the char filter.
+     */
+    private static final Set<String> CURRENCIES_BEFORE_NUMBER = Set.of("¥", "￥", "$", "＄", "€", "JPY", "USD", "EUR");
+
+    /**
+     * The currencies written after an amount, in upper case. Checked by the surface, because some are not suffixes (ユーロ, JPY).
+     * The dollars are listed by name, not matched by the ending, which would take アイドル for a currency.
+     */
+    private static final Set<String> CURRENCIES_AFTER_NUMBER = Set.of("円", "ドル", "米ドル", "香港ドル", "カナダドル", "シンガポールドル", "オーストラリアドル", "バミューダドル",
+            "ケイマンドル", "ユーロ", "￥", "$", "＄", "€", "JPY", "USD", "EUR", "YEN");
+
+    /** The dollar as its own token after a country or its code (台湾ドル, US$). */
+    private static final Set<String> DOLLARS_AFTER_QUALIFIER = Set.of("ドル", "$", "＄");
+
+    /** The words before a dollar that are not a country by the part of speech: the codes, and 新 of 新台湾ドル. */
+    private static final Set<String> DOLLAR_QUALIFIERS = Set.of("US", "NZ", "HK", "新");
+
+    private static final String COUNTRY = "名詞-固有名詞-地域-国";
+
+    /**
+     * The units of a date below the year, checked by the surface because 月 is not a suffix. A token that only starts with 月 is also the
+     * unit, because the tokenizer can join it with the next character (月利 of 12月利用分).
+     */
+    private static final String MONTH = "月";
+
+    private static final String DAY = "日";
+
+    /** The symbols of a range. The words with numbers are cut at them (2020年～2025年), because some are a target part of speech. */
+    private static final String RANGE_SYMBOLS = "〜~～";
+
+    /** The symbols that make numbers a date or a range, so that a part of them would have another meaning. */
+    private static final String DATE_AND_RANGE_SYMBOLS = "/／" + RANGE_SYMBOLS;
+
+    /** The long vowel marks written instead of a hyphen (03ー1234). They are letters, but are symbols between numbers. */
+    private static final String LONG_VOWEL_MARKS = "ーｰ";
+
+    /** The punctuations that separate numbers, as a white space does. */
+    private static final Set<String> NUMBER_SEPARATING_PUNCTUATIONS = Set.of("、", "。");
 
     /** The brackets: ASCII ones and the full-width and Japanese ones. Used when the break chars property is not set. */
     private static final String DEFAULT_COMPOUND_BREAK_CHARS = "()[]{}<>（）［］｛｝＜＞〈〉《》「」『』【】〔〕";
@@ -869,26 +934,34 @@ public class DefaultContentsParser implements ContentsParser {
         final String chunkText = stageFetch.chunkText;
         final TokenizerStageResult stageResult = stageFetch.result;
         final List<SuggestItem> chunkItems = new ArrayList<>();
-        try {
-            if (stageFetch.failure != null) {
-                degradations.add(CompoundDegradation.FAILURE);
-                logCompoundFailure(field, lang, chunkText.length(), stageFetch.failure);
-            } else if (stageResult == null) {
-                degradations.add(CompoundDegradation.STAGE_UNAVAILABLE);
-            } else if (stageResult.getTokens().isEmpty()) {
-                degradations.add(CompoundDegradation.NO_PART_OF_SPEECH);
-            } else {
-                for (final CompoundWord compoundWord : extractCompoundWords(stageResult.getTokens(), stageResult.getCharFilteredText(),
-                        degradations)) {
-                    chunkItems.add(createDocumentItem(compoundWord.surface, compoundWord.reading, field, lang, tags, roles,
-                            readingConverter, contentsReadingConverter));
+        if (stageFetch.failure != null) {
+            degradations.add(CompoundDegradation.FAILURE);
+            logCompoundFailure(field, lang, chunkText.length(), stageFetch.failure);
+        } else if (stageResult == null) {
+            degradations.add(CompoundDegradation.STAGE_UNAVAILABLE);
+        } else if (stageResult.getTokens().isEmpty()) {
+            degradations.add(CompoundDegradation.NO_PART_OF_SPEECH);
+        } else {
+            final List<AnalyzeToken> tokens = stageResult.getTokens();
+            final String charFilteredText = stageResult.getCharFilteredText();
+            // The nouns and the words with numbers fail independently, so that a failure of one keeps the words of the other.
+            final List<Supplier<List<CompoundWord>>> extractions =
+                    List.of(() -> extractCompoundWords(tokens, charFilteredText, degradations),
+                            () -> extractNumericCompoundWords(tokens, charFilteredText, degradations));
+            for (final Supplier<List<CompoundWord>> extraction : extractions) {
+                try {
+                    final List<SuggestItem> extractedItems = new ArrayList<>();
+                    for (final CompoundWord compoundWord : extraction.get()) {
+                        extractedItems.add(createDocumentItem(compoundWord.surface, compoundWord.reading, field, lang, tags, roles,
+                                readingConverter, contentsReadingConverter));
+                    }
+                    chunkItems.addAll(extractedItems);
+                } catch (final IOException | RuntimeException e) {
+                    // Compound words are additional candidates: a failure must not break the indexing of the fragments.
+                    degradations.add(CompoundDegradation.FAILURE);
+                    logCompoundFailure(field, lang, chunkText.length(), e);
                 }
             }
-        } catch (final IOException | RuntimeException e) {
-            // Compound words are additional candidates: a failure must not break the indexing of the fragments.
-            chunkItems.clear();
-            degradations.add(CompoundDegradation.FAILURE);
-            logCompoundFailure(field, lang, chunkText.length(), e);
         }
 
         if (!chunkItems.isEmpty()) {
@@ -998,29 +1071,276 @@ public class DefaultContentsParser implements ContentsParser {
      */
     List<CompoundWord> extractCompoundWords(final List<AnalyzeToken> tokens, final String charFilteredText,
             final Set<CompoundDegradation> degradations) {
+        return joinRuns(tokens, charFilteredText, index -> isCompoundTarget(tokens.get(index)), index -> false, run -> true, degradations);
+    }
+
+    /**
+     * Extracts the words with numbers (for example {@code iphone17}, {@code 2026年度予算}). They are the same maximal runs as
+     * {@link #extractCompoundWords}, except that a run also has the numbers of ASCII digits and {@code 年} / {@code 年度} / {@code 年代} just after
+     * them. Only a run that has such a number is used, so the same words are not generated twice from the same position.
+     * See {@link #planNumericRuns} for the numbers that are excluded.
+     *
+     * @param tokens The tokens of the tokenizer stage
+     * @param charFilteredText The text after the char filters
+     * @param degradations The causes why a run of tokens is not used are added to this set
+     * @return The words with numbers
+     */
+    private List<CompoundWord> extractNumericCompoundWords(final List<AnalyzeToken> tokens, final String charFilteredText,
+            final Set<CompoundDegradation> degradations) {
+        final NumericRunPlan plan = planNumericRuns(tokens);
+        final IntPredicate joinable = index -> {
+            final AnalyzeToken token = tokens.get(index);
+            if (plan.excluded.get(index) || hasAnyCharOf(token, RANGE_SYMBOLS)) {
+                return false;
+            }
+            return isCompoundTarget(token) || isAsciiNumber(token) || isYearOfNumber(tokens, index, plan);
+        };
+        return joinRuns(tokens, charFilteredText, joinable, plan.runStarts::get, this::isWordWithNumber, degradations);
+    }
+
+    /**
+     * Joins the maximal runs of adjacent joinable tokens. A break token and a token with invalid offsets end a run.
+     *
+     * @param tokens The tokens of the tokenizer stage
+     * @param charFilteredText The text after the char filters
+     * @param joinable Whether the token at the index can be in a run
+     * @param startsRun Whether the token at the index must not be joined with the token before it
+     * @param wanted Whether a run (without the symbol tokens at both ends) is used
+     * @param degradations The causes why a run of tokens is not used are added to this set
+     * @return The words
+     */
+    private List<CompoundWord> joinRuns(final List<AnalyzeToken> tokens, final String charFilteredText, final IntPredicate joinable,
+            final IntPredicate startsRun, final Predicate<List<AnalyzeToken>> wanted, final Set<CompoundDegradation> degradations) {
         final List<CompoundWord> compoundWords = new ArrayList<>();
         final List<AnalyzeToken> run = new ArrayList<>();
         AnalyzeToken prev = null;
-        for (final AnalyzeToken token : tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            final AnalyzeToken token = tokens.get(i);
             final boolean validOffsets = hasValidOffsets(token, prev);
             prev = token;
             if (!validOffsets) {
                 degradations.add(CompoundDegradation.INVALID_OFFSET);
-                flushRun(run, charFilteredText, compoundWords, degradations);
+                flushRun(run, charFilteredText, wanted, compoundWords, degradations);
                 continue;
             }
-            if (!isCompoundTarget(token) || isBreakToken(token)) {
-                flushRun(run, charFilteredText, compoundWords, degradations);
+            if (!joinable.test(i) || isBreakToken(token)) {
+                flushRun(run, charFilteredText, wanted, compoundWords, degradations);
                 continue;
             }
-            final boolean continuesRun = run.isEmpty() || token.getStartOffset() == run.get(run.size() - 1).getEndOffset();
+            final boolean continuesRun = run.isEmpty() || !startsRun.test(i) && isAdjacent(run.get(run.size() - 1), token);
             if (!continuesRun) {
-                flushRun(run, charFilteredText, compoundWords, degradations);
+                flushRun(run, charFilteredText, wanted, compoundWords, degradations);
             }
             run.add(token);
         }
-        flushRun(run, charFilteredText, compoundWords, degradations);
+        flushRun(run, charFilteredText, wanted, compoundWords, degradations);
         return compoundWords;
+    }
+
+    /** Where the runs of the words with numbers are cut, by the indexes of the tokens. */
+    private static final class NumericRunPlan {
+
+        /** The tokens that are not put in any run: the excluded numbers, with their currency or counter. */
+        final BitSet excluded = new BitSet();
+
+        /** The tokens that are not joined with the token before them. */
+        final BitSet runStarts = new BitSet();
+    }
+
+    /** Finds the groups of numbers, and decides for each whether it is joined, excluded or cuts a run. */
+    private NumericRunPlan planNumericRuns(final List<AnalyzeToken> tokens) {
+        final NumericRunPlan plan = new NumericRunPlan();
+        int index = 0;
+        while (index < tokens.size()) {
+            if (isNumber(tokens.get(index))) {
+                final int lastIndex = findNumberGroupEnd(tokens, index);
+                planNumberGroup(tokens, index, lastIndex, plan);
+                index = lastIndex + 1;
+            } else {
+                index++;
+            }
+        }
+        return plan;
+    }
+
+    /**
+     * Finds the last number of the group of numbers that starts at {@code firstIndex}. A group is adjacent numbers, with the adjacent
+     * tokens without letter or digit, or the long vowel marks, between them (such as {@code 1,234} and {@code 03-1234}). White spaces,
+     * {@code 、}, {@code 。} and the currencies written before an amount do not connect numbers ({@code 7} and {@code 100} of
+     * {@code G7€100}).
+     */
+    private int findNumberGroupEnd(final List<AnalyzeToken> tokens, final int firstIndex) {
+        int lastIndex = firstIndex;
+        for (int i = firstIndex + 1; i < tokens.size() && isAdjacent(tokens.get(i - 1), tokens.get(i)); i++) {
+            if (isNumber(tokens.get(i))) {
+                lastIndex = i;
+            } else if (!isSymbolBetweenNumbers(tokens.get(i)) || isNumberSeparator(tokens.get(i))) {
+                break;
+            }
+        }
+        return lastIndex;
+    }
+
+    /**
+     * Decides how a group of numbers is used. The rules are applied in this order, and the first that matches decides.
+     */
+    private void planNumberGroup(final List<AnalyzeToken> tokens, final int firstIndex, final int lastIndex, final NumericRunPlan plan) {
+        final AnalyzeToken previous =
+                firstIndex > 0 && isAdjacent(tokens.get(firstIndex - 1), tokens.get(firstIndex)) ? tokens.get(firstIndex - 1) : null;
+        final int nextIndex = lastIndex + 1;
+        final AnalyzeToken next =
+                nextIndex < tokens.size() && isAdjacent(tokens.get(lastIndex), tokens.get(nextIndex)) ? tokens.get(nextIndex) : null;
+
+        // A date is used up to the year.
+        if (previous != null && YEAR_SUFFIXES.contains(previous.getTerm())) {
+            plan.runStarts.set(firstIndex);
+        }
+        // A part of these would have another meaning (会員3万 to 会員3, 3000〜5000円 to 3000).
+        if (isPartlyKanjiOrDateOrRange(tokens.subList(firstIndex, nextIndex))) {
+            plan.excluded.set(firstIndex, nextIndex);
+            return;
+        }
+        final int currencyBefore = findCurrencyBefore(tokens, firstIndex);
+        if (currencyBefore >= 0) {
+            plan.excluded.set(currencyBefore, nextIndex);
+            return;
+        }
+        final boolean modelNumber = previous != null && isAsciiLetters(previous.getTerm());
+        final int currencyAfter = findCurrencyAfter(tokens, lastIndex, modelNumber);
+        if (currencyAfter >= 0) {
+            plan.excluded.set(firstIndex, currencyAfter + 1);
+            return;
+        }
+        if (next == null || YEAR_SUFFIXES.contains(next.getTerm())) {
+            return;
+        }
+        // Checked before the model number, so that a date is not kept as one (NHK27日).
+        final boolean dateUnitFollows = next.getTerm().startsWith(MONTH) || DAY.equals(next.getTerm());
+        final String nextPartOfSpeech = partOfSpeechOf(next);
+        final boolean suffixFollows = nextPartOfSpeech.startsWith(SUFFIX_PREFIX);
+        final boolean countingSuffixFollows = COUNTER.equals(nextPartOfSpeech) && !VERSION.equals(next.getTerm());
+        // A model number is kept without the suffix (iPhone17用 to iphone17).
+        if (!dateUnitFollows && suffixFollows && !countingSuffixFollows && modelNumber) {
+            plan.runStarts.set(nextIndex);
+            return;
+        }
+        if (dateUnitFollows || suffixFollows) {
+            plan.excluded.set(firstIndex, nextIndex + 1);
+        }
+    }
+
+    /**
+     * Finds the currency after an amount. The currency after a model number is not taken as its own if it is followed by a number
+     * (￥ of {@code iPhone17￥159800}) or written after a white space ({@code iPhone17 円}). After other numbers it is always taken,
+     * so that an amount followed by another number ({@code 100€ 200€}) is not made a word.
+     * @return The index of the last token of the currency, or -1 if there is none
+     */
+    private int findCurrencyAfter(final List<AnalyzeToken> tokens, final int lastIndex, final boolean modelNumber) {
+        final int nextIndex = findNeighborIndex(tokens, lastIndex, 1);
+        if (nextIndex < 0) {
+            return -1;
+        }
+        final int qualifiedDollarIndex = findQualifiedDollarIndex(tokens, nextIndex);
+        final int currencyIndex = qualifiedDollarIndex >= 0 ? qualifiedDollarIndex
+                : CURRENCIES_AFTER_NUMBER.contains(upperCaseTermOf(tokens.get(nextIndex))) ? nextIndex : -1;
+        if (currencyIndex < 0) {
+            return -1;
+        }
+        final boolean spaced = isOneWhiteSpace(tokens.get(lastIndex + 1));
+        final boolean beforeNextNumber =
+                CURRENCIES_BEFORE_NUMBER.contains(upperCaseTermOf(tokens.get(currencyIndex))) && isFollowedByNumber(tokens, currencyIndex);
+        return modelNumber && (spaced || beforeNextNumber) ? -1 : currencyIndex;
+    }
+
+    /**
+     * Finds the dollar after the words that tell which dollar it is, such as {@code 台湾ドル} and {@code US$}.
+     * @param index The index of the first of these words
+     * @return The index of the dollar, or -1 if there is none
+     */
+    private int findQualifiedDollarIndex(final List<AnalyzeToken> tokens, final int index) {
+        for (int i = index; isDollarQualifier(tokens.get(i)) && areNeighbors(tokens, i, i + 1); i++) {
+            if (DOLLARS_AFTER_QUALIFIER.contains(tokens.get(i + 1).getTerm())) {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isDollarQualifier(final AnalyzeToken token) {
+        return COUNTRY.equals(partOfSpeechOf(token)) || DOLLAR_QUALIFIERS.contains(upperCaseTermOf(token));
+    }
+
+    /**
+     * Finds the currency before the number at {@code index}, also over one white space (such as {@code ¥ 3,000}).
+     * @return The index of the currency, or -1 if there is none
+     */
+    private int findCurrencyBefore(final List<AnalyzeToken> tokens, final int index) {
+        final int candidate = findNeighborIndex(tokens, index, -1);
+        return candidate >= 0 && CURRENCIES_BEFORE_NUMBER.contains(upperCaseTermOf(tokens.get(candidate))) ? candidate : -1;
+    }
+
+    /** True if a number is next to the token at {@code index}, also over one white space. */
+    private boolean isFollowedByNumber(final List<AnalyzeToken> tokens, final int index) {
+        final int nextIndex = findNeighborIndex(tokens, index, 1);
+        return nextIndex >= 0 && isNumber(tokens.get(nextIndex));
+    }
+
+    /**
+     * The index of the token next to the one at {@code index}, skipping one white space.
+     * @param step -1 to look before the token, 1 to look after it
+     * @return The index, or -1 if there is no adjacent token
+     */
+    private int findNeighborIndex(final List<AnalyzeToken> tokens, final int index, final int step) {
+        int candidate = index + step;
+        if (areNeighbors(tokens, index, candidate) && isOneWhiteSpace(tokens.get(candidate))) {
+            candidate += step;
+        }
+        return areNeighbors(tokens, candidate - step, candidate) ? candidate : -1;
+    }
+
+    private static String upperCaseTermOf(final AnalyzeToken token) {
+        return token.getTerm().toUpperCase(Locale.ROOT);
+    }
+
+    /** True if both indexes, which differ by 1, are in the list and their tokens are adjacent. */
+    private boolean areNeighbors(final List<AnalyzeToken> tokens, final int index, final int otherIndex) {
+        final int first = Math.min(index, otherIndex);
+        return first >= 0 && first + 1 < tokens.size() && isAdjacent(tokens.get(first), tokens.get(first + 1));
+    }
+
+    private static boolean isOneWhiteSpace(final AnalyzeToken token) {
+        return token.getTerm().length() == 1 && token.getTerm().isBlank();
+    }
+
+    private static boolean isNumberSeparator(final AnalyzeToken token) {
+        return token.getTerm().isBlank() || NUMBER_SEPARATING_PUNCTUATIONS.contains(token.getTerm())
+                || CURRENCIES_BEFORE_NUMBER.contains(token.getTerm());
+    }
+
+    private boolean isSymbolBetweenNumbers(final AnalyzeToken token) {
+        return isSymbolToken(token) || token.getTerm().chars().allMatch(c -> LONG_VOWEL_MARKS.indexOf(c) >= 0);
+    }
+
+    private static boolean hasAnyCharOf(final AnalyzeToken token, final String chars) {
+        return token.getTerm().chars().anyMatch(c -> chars.indexOf(c) >= 0);
+    }
+
+    /** True if the group has both kanji numerals and ASCII digits, or a symbol of a date or a range. */
+    private boolean isPartlyKanjiOrDateOrRange(final List<AnalyzeToken> numberGroup) {
+        final boolean hasAsciiNumber = numberGroup.stream().anyMatch(this::isAsciiNumber);
+        final boolean hasKanjiNumber = numberGroup.stream().anyMatch(token -> isNumber(token) && !isAsciiNumber(token));
+        return hasAsciiNumber && hasKanjiNumber || numberGroup.stream().anyMatch(token -> hasAnyCharOf(token, DATE_AND_RANGE_SYMBOLS));
+    }
+
+    private boolean isYearOfNumber(final List<AnalyzeToken> tokens, final int index, final NumericRunPlan plan) {
+        return index > 0 && YEAR_SUFFIXES.contains(tokens.get(index).getTerm()) && isAsciiNumber(tokens.get(index - 1))
+                && !plan.excluded.get(index - 1) && isAdjacent(tokens.get(index - 1), tokens.get(index));
+    }
+
+    /** True if the run has a number of ASCII digits and a token other than numbers, symbols and long vowel marks. */
+    private boolean isWordWithNumber(final List<AnalyzeToken> run) {
+        return run.stream().anyMatch(this::isAsciiNumber)
+                && run.stream().anyMatch(token -> !isNumber(token) && !isSymbolBetweenNumbers(token));
     }
 
     private boolean hasValidOffsets(final AnalyzeToken token, final AnalyzeToken prev) {
@@ -1028,10 +1348,32 @@ public class DefaultContentsParser implements ContentsParser {
         return validRange && (prev == null || prev.getEndOffset() <= token.getStartOffset());
     }
 
-    private boolean isCompoundTarget(final AnalyzeToken token) {
+    private boolean isAdjacent(final AnalyzeToken token, final AnalyzeToken nextToken) {
+        return token.getEndOffset() == nextToken.getStartOffset();
+    }
+
+    /** The part of speech of the token, or an empty string if the tokenizer gives none. */
+    private String partOfSpeechOf(final AnalyzeToken token) {
         final Map<String, Object> attributes = token.getAttributes();
         final Object partOfSpeech = attributes == null ? null : attributes.get(PART_OF_SPEECH_ATTRIBUTE);
-        return partOfSpeech instanceof String && COMPOUND_PARTS_OF_SPEECH.contains(partOfSpeech);
+        return partOfSpeech instanceof String ? (String) partOfSpeech : StringUtil.EMPTY;
+    }
+
+    private boolean isCompoundTarget(final AnalyzeToken token) {
+        return COMPOUND_PARTS_OF_SPEECH.contains(partOfSpeechOf(token));
+    }
+
+    private boolean isNumber(final AnalyzeToken token) {
+        return NUMBER.equals(partOfSpeechOf(token));
+    }
+
+    // Full-width digits are already converted to ASCII by the char filter. Kanji numerals are not included.
+    private boolean isAsciiNumber(final AnalyzeToken token) {
+        return isNumber(token) && token.getTerm().chars().allMatch(c -> c >= '0' && c <= '9');
+    }
+
+    private static boolean isAsciiLetters(final String term) {
+        return term.chars().allMatch(c -> c < 0x80 && Character.isLetter(c));
     }
 
     private boolean isBreakToken(final AnalyzeToken token) {
@@ -1040,14 +1382,15 @@ public class DefaultContentsParser implements ContentsParser {
     }
 
     /**
-     * Makes a compound word from the run if the run is valid, and clears the run.
+     * Makes a compound word from the run if the run is valid and wanted, and clears the run.
      */
-    private void flushRun(final List<AnalyzeToken> run, final String charFilteredText, final List<CompoundWord> compoundWords,
-            final Set<CompoundDegradation> degradations) {
+    private void flushRun(final List<AnalyzeToken> run, final String charFilteredText, final Predicate<List<AnalyzeToken>> wanted,
+            final List<CompoundWord> compoundWords, final Set<CompoundDegradation> degradations) {
         try {
             // Trimmed before every check, so that the limits and the text check are applied to the words that are really generated.
             final List<AnalyzeToken> trimmedRun = trimSymbolTokens(run);
-            if (trimmedRun.size() < 2) {
+            // Before the limits, so that a run that is not wanted is not counted as a degradation.
+            if (trimmedRun.size() < 2 || !wanted.test(trimmedRun)) {
                 return;
             }
             if (trimmedRun.size() > compoundMaxTokens) {
