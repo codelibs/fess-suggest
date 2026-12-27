@@ -1166,15 +1166,15 @@ public class DefaultContentsParser implements ContentsParser {
     /**
      * Finds the last number of the group of numbers that starts at {@code firstIndex}. A group is adjacent numbers, with the adjacent
      * tokens without letter or digit, or the long vowel marks, between them (such as {@code 1,234} and {@code 03-1234}). White spaces,
-     * {@code 、}, {@code 。} and the currencies written before an amount do not connect numbers ({@code 7} and {@code 100} of
-     * {@code G7€100}).
+     * {@code 、}, {@code 。}, the currencies written before an amount and the tokens that break compound words do not connect numbers
+     * ({@code 7} and {@code 100} of {@code G7€100}, {@code 17} and {@code 3000} of {@code iPhone17(3000円)}).
      */
     private int findNumberGroupEnd(final List<AnalyzeToken> tokens, final int firstIndex) {
         int lastIndex = firstIndex;
         for (int i = firstIndex + 1; i < tokens.size() && isAdjacent(tokens.get(i - 1), tokens.get(i)); i++) {
             if (isNumber(tokens.get(i))) {
                 lastIndex = i;
-            } else if (!isSymbolBetweenNumbers(tokens.get(i)) || isNumberSeparator(tokens.get(i))) {
+            } else if (!isSymbolBetweenNumbers(tokens.get(i)) || isNumberSeparator(tokens.get(i)) || isBreakToken(tokens.get(i))) {
                 break;
             }
         }

@@ -320,6 +320,9 @@ public class CompoundWordIntegrationTest {
         assertWordsWithNumbers("iPhone17 3000円", "iphone17");
         assertWordsWithNumbers("iPhone17 ￥159,800", "iphone17");
         assertWordsWithNumbers("Galaxy S25 €899", "s25");
+        assertWordsWithNumbers("iPhone17(3000円)", "iphone17");
+        assertWordsWithNumbers("iPhone17（3000円）", "iphone17");
+        assertWordsWithNumbers("G7【12月開催】", "g7");
         assertWordsWithNumbers("2020年～2025年", "2020年", "2025年");
         assertWordsWithNumbers("2025アイドル", "2025アイドル");
         // The word of nouns is kept.

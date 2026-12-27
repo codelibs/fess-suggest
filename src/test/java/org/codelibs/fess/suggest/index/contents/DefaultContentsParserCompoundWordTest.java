@@ -1748,6 +1748,14 @@ public class DefaultContentsParserCompoundWordTest {
     }
 
     @Test
+    public void test_numeric_bracketsDoNotConnectNumbers() throws Exception {
+        // The amount or the date in the brackets must not take the model number before them.
+        assertMeasured("iPhone:G 17:N ( 3000:N 円:C )", "iphone17");
+        // 月開催 is a compound word of nouns, which is not changed.
+        assertMeasured("G:G 7:N ( 12:N 月:G 開催 )", "月開催", "g7");
+    }
+
+    @Test
     public void test_numeric_currencyAfterWhiteSpaceIsNotOfTheModelNumber() throws Exception {
         assertMeasured("iPhone:G 17:N _:W 円:G", "iphone17");
         assertMeasured("iPhone:G 17:N _:W ￥:K", "iphone17");
