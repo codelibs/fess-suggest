@@ -16,6 +16,7 @@
 package org.codelibs.fess.suggest.index.contents;
 
 import java.util.List;
+import java.util.Set;
 
 import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.AnalyzeToken;
 
@@ -23,6 +24,9 @@ import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.
  * Checks of the offsets and the surfaces of tokens, which do not depend on a language or a tokenizer.
  */
 final class AnalyzeTokens {
+
+    /** The small tsu and the long vowel marks. The long vowel mark is a letter, so it is not excluded by the symbol rule. */
+    private static final Set<Integer> SOKUON_CHOUON_CODE_POINTS = Set.of((int) 'ッ', (int) 'っ', (int) 'ー', (int) 'ｰ', (int) 'ｯ');
 
     private AnalyzeTokens() {
     }
@@ -72,6 +76,15 @@ final class AnalyzeTokens {
     /** True if the surface of the token has no letter or digit. */
     static boolean isSymbolToken(final AnalyzeToken token) {
         return hasNoLetterOrDigit(token.getTerm());
+    }
+
+    /**
+     * Returns true if the word consists only of the small tsu and the long vowel marks.
+     * @param word The word
+     * @return True for such a word, and for an empty word
+     */
+    static boolean isSokuonChouonOnly(final String word) {
+        return word.codePoints().allMatch(SOKUON_CHOUON_CODE_POINTS::contains);
     }
 
     // Checked by code points, so that a surrogate pair of a letter is a letter. The long vowel mark (U+30FC) is a letter.

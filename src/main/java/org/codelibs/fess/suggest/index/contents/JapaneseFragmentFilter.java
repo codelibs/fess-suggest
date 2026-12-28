@@ -22,13 +22,10 @@ import java.util.stream.Collectors;
 import org.codelibs.fess.suggest.index.contents.DefaultContentsParser.FragmentExclusion;
 
 /**
- * The rules that exclude a meaningless word, some of which depend on the language. Characters are checked by code points, so that a
- * surrogate pair is one character.
+ * The length and head rules that exclude a meaningless word of Japanese. For another language, whether such a string is a word is
+ * unknown, so they are used only for Japanese. Characters are checked by code points, so that a surrogate pair is one character.
  */
 class JapaneseFragmentFilter {
-
-    /** The small tsu and the long vowel marks. The long vowel mark is a letter, so it is not excluded by the symbol rule. */
-    private static final Set<Integer> SOKUON_CHOUON_CODE_POINTS = Set.of((int) 'ッ', (int) 'っ', (int) 'ー', (int) 'ｰ', (int) 'ｯ');
 
     /** The small kana and the long vowel marks. A Japanese word does not start with them. */
     private static final Set<Integer> SMALL_KANA_AND_CHOUON_CODE_POINTS =
@@ -46,19 +43,9 @@ class JapaneseFragmentFilter {
     /**
      * Finds the reason why the word of a document is excluded.
      * @param word The word, not blank
-     * @param lang The language of the document, or null
      * @return The reason, or null if the word is kept
      */
-    FragmentExclusion findExclusion(final String word, final String lang) {
-        final FragmentExclusion languageIndependentReason = findLanguageIndependentExclusion(word);
-        if (languageIndependentReason != null) {
-            return languageIndependentReason;
-        }
-        // The length and head rules are for the Japanese analysis. For another language, whether such a string is a word is unknown.
-        final boolean japaneseOrUnspecified = lang == null || lang.isEmpty() || "ja".equals(lang);
-        if (!japaneseOrUnspecified) {
-            return null;
-        }
+    FragmentExclusion findExclusion(final String word) {
         final int[] codePoints = word.codePoints().toArray();
         if (codePoints.length == 1) {
             final int codePoint = codePoints[0];
@@ -81,31 +68,6 @@ class JapaneseFragmentFilter {
             return FragmentExclusion.ALPHANUMERIC_SHORT;
         }
         return null;
-    }
-
-    /**
-     * Finds the reason that is applied whatever the language is: only the small tsu and the long vowel marks, or no letter or digit.
-     * An empty word consists only of them (vacuous truth), so it is excluded.
-     * @param word The word
-     * @return The reason, or null if the word is kept
-     */
-    static FragmentExclusion findLanguageIndependentExclusion(final String word) {
-        if (isSokuonChouonOnly(word)) {
-            return FragmentExclusion.SOKUON_CHOUON_ONLY;
-        }
-        if (AnalyzeTokens.hasNoLetterOrDigit(word)) {
-            return FragmentExclusion.SYMBOL_ONLY;
-        }
-        return null;
-    }
-
-    /**
-     * Returns true if the word consists only of the small tsu and the long vowel marks.
-     * @param word The word
-     * @return True for such a word, and for an empty word
-     */
-    static boolean isSokuonChouonOnly(final String word) {
-        return word.codePoints().allMatch(SOKUON_CHOUON_CODE_POINTS::contains);
     }
 
     // Such a word lacks its head (for example ゃんぴおんず of ちゃんぴおんず). ん is not included, because some proper nouns start with it.

@@ -28,7 +28,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-public class JapaneseCandidateOptionsTest {
+public class CandidateOptionsTest {
 
     private static final String PROP_FILTER = "fess.suggest.fragment.filter.enabled";
 
@@ -74,7 +74,7 @@ public class JapaneseCandidateOptionsTest {
 
     @Test
     public void test_defaults() {
-        final JapaneseCandidateOptions options = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions options = CandidateOptions.fromSystemProperties();
 
         assertTrue(options.fragmentFilterEnabled());
         assertFalse(options.latinShortEnabled());
@@ -92,7 +92,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_MAX_TOKENS, "1");
         System.setProperty(PROP_MAX_LENGTH, "0");
 
-        final JapaneseCandidateOptions tooSmall = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions tooSmall = CandidateOptions.fromSystemProperties();
 
         assertEquals(5, tooSmall.compoundMaxTokens());
         assertEquals(20, tooSmall.compoundMaxLength());
@@ -100,7 +100,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_MAX_TOKENS, "abc");
         System.setProperty(PROP_MAX_LENGTH, "abc");
 
-        final JapaneseCandidateOptions notNumber = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions notNumber = CandidateOptions.fromSystemProperties();
 
         assertEquals(5, notNumber.compoundMaxTokens());
         assertEquals(20, notNumber.compoundMaxLength());
@@ -111,7 +111,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_MAX_TOKENS, "2");
         System.setProperty(PROP_MAX_LENGTH, "1");
 
-        final JapaneseCandidateOptions smallest = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions smallest = CandidateOptions.fromSystemProperties();
 
         assertEquals(2, smallest.compoundMaxTokens());
         assertEquals(1, smallest.compoundMaxLength());
@@ -119,7 +119,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_MAX_TOKENS, "8");
         System.setProperty(PROP_MAX_LENGTH, "25");
 
-        final JapaneseCandidateOptions inRange = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions inRange = CandidateOptions.fromSystemProperties();
 
         assertEquals(8, inRange.compoundMaxTokens());
         assertEquals(25, inRange.compoundMaxLength());
@@ -130,7 +130,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_INFLECTION, "false");
         System.setProperty(PROP_COMPOUND, "false");
 
-        final JapaneseCandidateOptions options = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions options = CandidateOptions.fromSystemProperties();
 
         assertFalse(options.inflectionEnabled());
         assertFalse(options.compoundEnabled());
@@ -140,14 +140,14 @@ public class JapaneseCandidateOptionsTest {
     public void test_maxLength_isRoundedDownToLimit() {
         System.setProperty(PROP_MAX_LENGTH, "31");
 
-        assertEquals(30, JapaneseCandidateOptions.fromSystemProperties().compoundMaxLength());
+        assertEquals(30, CandidateOptions.fromSystemProperties().compoundMaxLength());
     }
 
     @Test
     public void test_breakTokens_areStrippedAndEmptyElementsIgnored() {
         System.setProperty(PROP_BREAK_TOKENS, " たち , ,等");
 
-        assertEquals(Set.of("たち", "等"), JapaneseCandidateOptions.fromSystemProperties().compoundBreakTokens());
+        assertEquals(Set.of("たち", "等"), CandidateOptions.fromSystemProperties().compoundBreakTokens());
     }
 
     @Test
@@ -155,7 +155,7 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_BREAK_CHARS, "");
         System.setProperty(PROP_BREAK_TOKENS, "");
 
-        final JapaneseCandidateOptions options = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions options = CandidateOptions.fromSystemProperties();
 
         assertTrue(options.compoundBreakCodePoints().isEmpty());
         assertTrue(options.compoundBreakTokens().isEmpty());
@@ -166,14 +166,14 @@ public class JapaneseCandidateOptionsTest {
         System.setProperty(PROP_LATIN_SHORT, "true");
         System.setProperty(PROP_SINGLE_HAN, "true");
 
-        final JapaneseCandidateOptions enabled = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions enabled = CandidateOptions.fromSystemProperties();
 
         assertTrue(enabled.latinShortEnabled());
         assertTrue(enabled.singleHanEnabled());
 
         System.setProperty(PROP_FILTER, "false");
 
-        final JapaneseCandidateOptions disabled = JapaneseCandidateOptions.fromSystemProperties();
+        final CandidateOptions disabled = CandidateOptions.fromSystemProperties();
 
         assertFalse(disabled.fragmentFilterEnabled());
         assertFalse(disabled.latinShortEnabled());

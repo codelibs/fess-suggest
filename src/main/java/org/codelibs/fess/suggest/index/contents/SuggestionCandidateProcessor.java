@@ -26,29 +26,29 @@ import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.
  * The rules of the candidates that depend on a language or a tokenizer, seen from {@link DefaultContentsParser}. The parser does the
  * analysis requests, the counting and the logging, so an implementation only judges what it is given and has no mutable state.
  *
- * <p>The exclusions that depend on the language take {@code lang}. The judgments that depend on the attributes of the tokenizer do not,
- * so that they work for a document that does not specify its language.</p>
+ * <p>An implementation is the rules of one language, or the ones independent of the language, selected by {@link
+ * CandidateProcessorSelector}. The judgments that depend on the
+ * attributes of the tokenizer do not differ by the language, so that they work whatever analyzer is used for the document.</p>
  */
 interface SuggestionCandidateProcessor {
 
     /**
      * Finds the reason why a fragment (a token) of a document is not made a candidate.
      * @param word The word, not blank
-     * @param lang The language of the document, or null
      * @return The reason, or null if the word is kept
      */
-    FragmentExclusion findDocumentWordExclusion(String word, String lang);
+    FragmentExclusion findDocumentWordExclusion(String word);
 
     /**
      * Finds the reason why a compound word of a document is not made a candidate.
      * @param surface The surface of the compound word
-     * @param lang The language of the document, or null
      * @return The reason, or null if the compound word is kept
      */
-    FragmentExclusion findCompoundWordExclusion(String surface, String lang);
+    FragmentExclusion findCompoundWordExclusion(String surface);
 
     /**
      * Finds the reason why a search word (of the search words and the query logs) is not made a candidate.
+     * The parser uses only {@link CandidateProcessorSelector#searchWordProcessor()} for it, whatever the language is.
      * @param word The search word
      * @return The reason, or null if the word is kept
      */

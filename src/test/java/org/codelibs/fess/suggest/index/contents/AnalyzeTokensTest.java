@@ -92,6 +92,13 @@ public class AnalyzeTokensTest {
     }
 
     @Test
+    public void test_isSokuonChouonOnly() {
+        assertTrue(AnalyzeTokens.isSokuonChouonOnly("ッっーｰｯ"));
+        assertTrue(AnalyzeTokens.isSokuonChouonOnly(""));
+        assertFalse(AnalyzeTokens.isSokuonChouonOnly("メー"));
+    }
+
+    @Test
     public void test_symbols() {
         assertTrue(AnalyzeTokens.isSymbolToken(token("-", 0, 1)));
         assertFalse(AnalyzeTokens.isSymbolToken(token("ー", 0, 1)));
