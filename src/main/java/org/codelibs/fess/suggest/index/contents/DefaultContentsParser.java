@@ -58,8 +58,11 @@ import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.
  *
  * <p>Methods in this class may throw SuggesterException in case of failures during the parsing process.</p>
  *
- * <p>This class analyzes the text, creates the items, and counts and logs the results. The rules of the candidates that depend on
- * Japanese or Kuromoji, described below, are implemented by {@code JapaneseCandidateProcessor}.</p>
+ * <p>This class analyzes the text, creates the items, and counts and logs the results. The rules of the candidates that depend on a
+ * language or a tokenizer, described below, are implemented by the candidate processors. A processor is selected by the language of
+ * the document: Japanese for {@code ja} and for a document without the language, English for {@code en} (no rule of its own yet),
+ * and the default one, which has only the rules independent of the language, for the others. Whatever the processor is, the compound
+ * words and the inflected forms are judged from the attributes that the tokenizer actually gives to the tokens.</p>
  *
  * <h2>Compound words</h2>
  * <p>{@link #parseDocument} adds, besides the one-candidate-per-token items, one item for each maximal run of
@@ -225,9 +228,9 @@ public class DefaultContentsParser implements ContentsParser {
 
     private final int maxAnalyzedContentLength;
 
-    private final JapaneseCandidateOptions candidateOptions;
+    private final CandidateOptions candidateOptions;
 
-    private final SuggestionCandidateProcessor candidateProcessor;
+    private final CandidateProcessorSelector candidateProcessorSelector;
 
     /** The number of the fragments of documents excluded by the fragment filter. Shared by the parallel streams, so it is atomic. */
     private final Map<FragmentExclusion, AtomicLong> excludedFragmentCounts = new EnumMap<>(FragmentExclusion.class);
@@ -257,8 +260,8 @@ public class DefaultContentsParser implements ContentsParser {
      */
     public DefaultContentsParser() {
         maxAnalyzedContentLength = Integer.getInteger("fess.suggest.max.analyzed.content.length", 1000);
-        candidateOptions = JapaneseCandidateOptions.fromSystemProperties();
-        candidateProcessor = new JapaneseCandidateProcessor(candidateOptions);
+        candidateOptions = CandidateOptions.fromSystemProperties();
+        candidateProcessorSelector = new CandidateProcessorSelector(candidateOptions);
         for (final CompoundDegradation cause : CompoundDegradation.values()) {
             degradedChunkCounts.put(cause, new AtomicLong());
         }
@@ -438,6 +441,7 @@ public class DefaultContentsParser implements ContentsParser {
             }
             final String text = textObj.toString();
             final String lang = document.get(langFieldName) == null ? null : document.get(langFieldName).toString();
+            final SuggestionCandidateProcessor candidateProcessor = candidateProcessorSelector.select(lang);
 
             // The chunk of each token is needed to match it with the tokenizer stage of the same chunk.
             final ChunkedTokens chunkedTokens = analyzeTextByChunk(analyzer, field, text, lang, false);
@@ -449,8 +453,8 @@ public class DefaultContentsParser implements ContentsParser {
 
             // One request for each chunk, shared by the inflected forms and the compound words. The compound words are created here,
             // but added after the fragments below.
-            final TokenizerStageOutcome stageOutcome =
-                    analyzeTokenizerStages(analyzer, field, text, lang, tags, roles, readingConverter, contentsReadingConverter);
+            final TokenizerStageOutcome stageOutcome = analyzeTokenizerStages(candidateProcessor, analyzer, field, text, lang, tags, roles,
+                    readingConverter, contentsReadingConverter);
             final InflectedForms inflectedForms = stageOutcome.inflectedForms;
 
             final Map<FragmentExclusion, Integer> excludedFragments = new EnumMap<>(FragmentExclusion.class);
@@ -466,7 +470,7 @@ public class DefaultContentsParser implements ContentsParser {
                         continue;
                     }
                     // Skipped by continue only, so that the index of the readings of the other tokens does not change.
-                    FragmentExclusion exclusion = candidateProcessor.findDocumentWordExclusion(word, lang);
+                    FragmentExclusion exclusion = candidateProcessor.findDocumentWordExclusion(word);
                     if (exclusion == null && inflectedForms.contains(chunkIndex, tokens.get(i))) {
                         exclusion = FragmentExclusion.INFLECTION_FORM;
                     }
@@ -590,9 +594,9 @@ public class DefaultContentsParser implements ContentsParser {
      * the indexing of the fragments.
      * @return The outcome. {@link TokenizerStageOutcome#NONE} if neither the inflected forms nor the compound words are enabled
      */
-    private TokenizerStageOutcome analyzeTokenizerStages(final SuggestAnalyzer analyzer, final String field, final String text,
-            final String lang, final String[] tags, final String[] roles, final ReadingConverter readingConverter,
-            final ReadingConverter contentsReadingConverter) {
+    private TokenizerStageOutcome analyzeTokenizerStages(final SuggestionCandidateProcessor candidateProcessor,
+            final SuggestAnalyzer analyzer, final String field, final String text, final String lang, final String[] tags,
+            final String[] roles, final ReadingConverter readingConverter, final ReadingConverter contentsReadingConverter) {
         if (!candidateOptions.compoundEnabled() && !candidateOptions.inflectionEnabled()) {
             return TokenizerStageOutcome.NONE;
         }
@@ -605,11 +609,11 @@ public class DefaultContentsParser implements ContentsParser {
         forEachChunk(text, (chunk, ignoredIsLast) -> {
             final TokenizerStageFetch stageFetch = fetchTokenizerStage(analyzer, field, lang, chunk);
             if (candidateOptions.inflectionEnabled()) {
-                inflectedTermsByChunk.add(findInflectedTerms(stageFetch, field, lang, undeterminedChunks));
+                inflectedTermsByChunk.add(findInflectedTerms(candidateProcessor, stageFetch, field, lang, undeterminedChunks));
             }
             if (candidateOptions.compoundEnabled() && stageFetch != null) {
                 final Set<CompoundDegradation> degradations = EnumSet.noneOf(CompoundDegradation.class);
-                compoundItems.addAll(createCompoundItemsOfChunk(stageFetch, field, lang, tags, roles, readingConverter,
+                compoundItems.addAll(createCompoundItemsOfChunk(candidateProcessor, stageFetch, field, lang, tags, roles, readingConverter,
                         contentsReadingConverter, degradations));
                 for (final CompoundDegradation cause : degradations) {
                     degradedChunks.merge(cause, 1, Integer::sum);
@@ -680,7 +684,8 @@ public class DefaultContentsParser implements ContentsParser {
      * @param stageFetch The tokenizer stage of the chunk, or null for a blank chunk
      * @return The terms of the inflected forms by (start, end). Empty if there is none or the chunk could not be judged
      */
-    private Map<TokenSpan, String> findInflectedTerms(final TokenizerStageFetch stageFetch, final String field, final String lang,
+    private Map<TokenSpan, String> findInflectedTerms(final SuggestionCandidateProcessor candidateProcessor,
+            final TokenizerStageFetch stageFetch, final String field, final String lang,
             final Map<InflectionUndetermined, Integer> undeterminedChunks) {
         final Map<TokenSpan, String> terms = new HashMap<>();
         if (stageFetch == null) {
@@ -725,9 +730,10 @@ public class DefaultContentsParser implements ContentsParser {
         return fetch.result.getTokens().isEmpty() ? InflectionUndetermined.NO_PART_OF_SPEECH : null;
     }
 
-    private List<SuggestItem> createCompoundItemsOfChunk(final TokenizerStageFetch stageFetch, final String field, final String lang,
-            final String[] tags, final String[] roles, final ReadingConverter readingConverter,
-            final ReadingConverter contentsReadingConverter, final Set<CompoundDegradation> degradations) {
+    private List<SuggestItem> createCompoundItemsOfChunk(final SuggestionCandidateProcessor candidateProcessor,
+            final TokenizerStageFetch stageFetch, final String field, final String lang, final String[] tags, final String[] roles,
+            final ReadingConverter readingConverter, final ReadingConverter contentsReadingConverter,
+            final Set<CompoundDegradation> degradations) {
         compoundAnalyzedChunkCount.incrementAndGet();
         final String chunkText = stageFetch.chunkText;
         final TokenizerStageResult stageResult = stageFetch.result;
@@ -748,7 +754,7 @@ public class DefaultContentsParser implements ContentsParser {
                     final List<SuggestItem> extractedItems = new ArrayList<>();
                     for (final CompoundWord compoundWord : extractor.extract(tokens, charFilteredText, degradations)) {
                         // The whole word is dropped: its head is broken, so the boundary of the rest is not reliable either.
-                        final FragmentExclusion exclusion = candidateProcessor.findCompoundWordExclusion(compoundWord.surface(), lang);
+                        final FragmentExclusion exclusion = candidateProcessor.findCompoundWordExclusion(compoundWord.surface());
                         if (exclusion != null) {
                             excludedFragmentCounts.get(exclusion).incrementAndGet();
                             continue;
@@ -978,7 +984,7 @@ public class DefaultContentsParser implements ContentsParser {
         if (searchWord == null) {
             return false;
         }
-        final FragmentExclusion exclusion = candidateProcessor.findSearchWordExclusion(searchWord);
+        final FragmentExclusion exclusion = candidateProcessorSelector.searchWordProcessor().findSearchWordExclusion(searchWord);
         if (exclusion == null) {
             return false;
         }

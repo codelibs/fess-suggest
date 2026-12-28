@@ -15,62 +15,35 @@
  */
 package org.codelibs.fess.suggest.index.contents;
 
-import java.util.List;
-
 import org.codelibs.fess.suggest.index.contents.DefaultContentsParser.FragmentExclusion;
-import org.codelibs.fesen.opensearch.action.admin.indices.analyze.AnalyzeAction.AnalyzeToken;
 
 /**
- * The candidate rules for Japanese text analyzed by Kuromoji. See {@link DefaultContentsParser} for the rules and the system properties.
+ * The candidate rules for Japanese: the length and head rules are added to the rules that do not depend on a language. See
+ * {@link DefaultContentsParser} for the rules and the system properties.
  */
-class JapaneseCandidateProcessor implements SuggestionCandidateProcessor {
-
-    private final boolean fragmentFilterEnabled;
+class JapaneseCandidateProcessor extends DefaultCandidateProcessor {
 
     private final JapaneseFragmentFilter fragmentFilter;
 
-    private final List<CompoundWordExtractor> compoundWordExtractors;
-
-    JapaneseCandidateProcessor(final JapaneseCandidateOptions options) {
-        fragmentFilterEnabled = options.fragmentFilterEnabled();
+    JapaneseCandidateProcessor(final CandidateOptions options, final KuromojiTokenizerRules tokenizerRules) {
+        super(options, tokenizerRules);
         fragmentFilter = new JapaneseFragmentFilter(options.latinShortEnabled(), options.singleHanEnabled());
-        final CompoundRunJoiner runJoiner =
-                new CompoundRunJoiner(options.compoundMaxTokens(), options.compoundMaxLength(), options.compoundBreakCodePoints(),
-                        options.compoundBreakTokens(), this::isTrimmedAtCompoundEnd, KuromojiTokens::readingOrLowerCaseSurfaceOf);
-        compoundWordExtractors = List.of(new JapaneseNounCompoundExtractor(runJoiner), new JapaneseNumericCompoundExtractor(runJoiner));
     }
 
+    // The rules independent of the language come first, so that an empty word does not reach the rules of Japanese.
     @Override
-    public FragmentExclusion findDocumentWordExclusion(final String word, final String lang) {
-        return fragmentFilterEnabled ? fragmentFilter.findExclusion(word, lang) : null;
+    public FragmentExclusion findDocumentWordExclusion(final String word) {
+        final FragmentExclusion languageIndependentReason = super.findDocumentWordExclusion(word);
+        if (languageIndependentReason != null || !fragmentFilterEnabled) {
+            return languageIndependentReason;
+        }
+        return fragmentFilter.findExclusion(word);
     }
 
     // Only the head rule is used: the other rules are for a single token (latin.short would drop a compound word of 2 letters).
     @Override
-    public FragmentExclusion findCompoundWordExclusion(final String surface, final String lang) {
-        final FragmentExclusion exclusion = findDocumentWordExclusion(surface, lang);
+    public FragmentExclusion findCompoundWordExclusion(final String surface) {
+        final FragmentExclusion exclusion = findDocumentWordExclusion(surface);
         return exclusion == FragmentExclusion.SMALL_KANA_OR_CHOUON_HEAD ? exclusion : null;
-    }
-
-    @Override
-    public FragmentExclusion findSearchWordExclusion(final String word) {
-        return fragmentFilterEnabled ? JapaneseFragmentFilter.findLanguageIndependentExclusion(word) : null;
-    }
-
-    @Override
-    public boolean isInflectedForm(final AnalyzeToken stageToken) {
-        return KuromojiTokens.isInflectedAdjective(stageToken);
-    }
-
-    @Override
-    public List<CompoundWordExtractor> compoundWordExtractors() {
-        return compoundWordExtractors;
-    }
-
-    // The tokenizer gives some ASCII symbols (such as ".", "-" and ")") a part of speech of the compound words, and at an end of a word
-    // they make noises like "place-" or "(@name)". The small tsu and the long vowel marks follow the fragment filter. Only the ends are
-    // trimmed, so that a word such as ぴー先生 is kept.
-    private boolean isTrimmedAtCompoundEnd(final AnalyzeToken token) {
-        return AnalyzeTokens.isSymbolToken(token) || fragmentFilterEnabled && JapaneseFragmentFilter.isSokuonChouonOnly(token.getTerm());
     }
 }

@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * The settings of the Japanese candidate rules, read from the system properties. See {@link DefaultContentsParser} for the properties.
+ * The settings of the candidate rules, read from the system properties. See {@link DefaultContentsParser} for the properties.
  *
  * @param fragmentFilterEnabled Whether the fragment filter is enabled
  * @param latinShortEnabled Whether 2 ASCII letters or digits are excluded
@@ -32,9 +32,9 @@ import java.util.stream.Collectors;
  * @param compoundBreakCodePoints The code points of the break characters
  * @param compoundBreakTokens The surfaces of the break tokens
  */
-record JapaneseCandidateOptions(boolean fragmentFilterEnabled, boolean latinShortEnabled, boolean singleHanEnabled,
-        boolean inflectionEnabled, boolean compoundEnabled, int compoundMaxTokens, int compoundMaxLength,
-        Set<Integer> compoundBreakCodePoints, Set<String> compoundBreakTokens) {
+record CandidateOptions(boolean fragmentFilterEnabled, boolean latinShortEnabled, boolean singleHanEnabled, boolean inflectionEnabled,
+        boolean compoundEnabled, int compoundMaxTokens, int compoundMaxLength, Set<Integer> compoundBreakCodePoints,
+        Set<String> compoundBreakTokens) {
 
     /** The brackets: ASCII ones and the full-width and Japanese ones. Used when the break chars property is not set. */
     private static final String DEFAULT_COMPOUND_BREAK_CHARS = "()[]{}<>（）［］｛｝＜＞〈〉《》「」『』【】〔〕";
@@ -56,7 +56,7 @@ record JapaneseCandidateOptions(boolean fragmentFilterEnabled, boolean latinShor
      * Reads the settings from the system properties. An invalid number falls back to the default.
      * @return The settings
      */
-    static JapaneseCandidateOptions fromSystemProperties() {
+    static CandidateOptions fromSystemProperties() {
         final boolean fragmentFilterEnabled = Boolean.parseBoolean(System.getProperty("fess.suggest.fragment.filter.enabled", "true"));
         // The optional rules extend the filter, so they are meaningless without it.
         final boolean latinShortEnabled =
@@ -77,7 +77,7 @@ record JapaneseCandidateOptions(boolean fragmentFilterEnabled, boolean latinShor
                 .collect(Collectors.toUnmodifiableSet());
         final Set<String> compoundBreakTokens =
                 parseBreakTokens(System.getProperty("fess.suggest.compound.break.tokens", DEFAULT_COMPOUND_BREAK_TOKENS));
-        return new JapaneseCandidateOptions(fragmentFilterEnabled, latinShortEnabled, singleHanEnabled, inflectionEnabled, compoundEnabled,
+        return new CandidateOptions(fragmentFilterEnabled, latinShortEnabled, singleHanEnabled, inflectionEnabled, compoundEnabled,
                 compoundMaxTokens, compoundMaxLength, compoundBreakCodePoints, compoundBreakTokens);
     }
 
