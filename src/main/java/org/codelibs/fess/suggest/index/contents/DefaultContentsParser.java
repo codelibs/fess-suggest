@@ -433,6 +433,9 @@ public class DefaultContentsParser implements ContentsParser {
         List<SuggestItem> items = null;
         final String[] tags = extractTags(tagFieldNames, tagFieldName -> getFieldValues(document, tagFieldName));
         final String[] roles = getFieldValues(document, roleFieldName);
+        // A document saved in the administration screen of Fess has its language as a list.
+        final String[] languages = getFieldValues(document, langFieldName);
+        final String lang = languages.length == 0 ? null : languages[0];
 
         for (final String field : fields) {
             final Object textObj = document.get(field);
@@ -440,7 +443,6 @@ public class DefaultContentsParser implements ContentsParser {
                 continue;
             }
             final String text = textObj.toString();
-            final String lang = document.get(langFieldName) == null ? null : document.get(langFieldName).toString();
             final SuggestionCandidateProcessor candidateProcessor = candidateProcessorSelector.select(lang);
 
             // The chunk of each token is needed to match it with the tokenizer stage of the same chunk.
