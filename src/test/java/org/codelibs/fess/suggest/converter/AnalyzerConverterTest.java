@@ -24,7 +24,6 @@ import java.util.List;
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -36,7 +35,6 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
 
 public class AnalyzerConverterTest {
 
-    private static OpenSearchRunner runner;
     private static SuggestTestServer server;
     private static Client client;
     private static SuggestSettings settings;
@@ -46,9 +44,8 @@ public class AnalyzerConverterTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("AnalyzerConverterTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         client = server.client();
 
         // Create test index with analyzers

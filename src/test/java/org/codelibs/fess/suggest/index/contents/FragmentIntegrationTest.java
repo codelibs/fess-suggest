@@ -89,8 +89,8 @@ public class FragmentIntegrationTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("FragmentIntegrationTest");
-        server.runner().ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         final SuggestSettings settings = Suggester.builder().build(server.client(), "fragmentTest").settings();
         analyzer = SuggestUtil.createDefaultAnalyzer(server.client(), settings);
     }

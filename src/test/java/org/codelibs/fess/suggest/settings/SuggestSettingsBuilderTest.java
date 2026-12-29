@@ -20,7 +20,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -29,16 +28,14 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
 
 public class SuggestSettingsBuilderTest {
 
-    private static OpenSearchRunner runner;
     private static SuggestTestServer server;
     private static Client client;
     private SuggestSettingsBuilder builder;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestSettingsBuilderTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         client = server.client();
     }
 

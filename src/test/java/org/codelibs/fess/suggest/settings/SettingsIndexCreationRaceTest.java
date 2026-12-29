@@ -47,7 +47,6 @@ import org.codelibs.fesen.opensearch.core.action.ActionResponse;
 import org.codelibs.fesen.opensearch.core.rest.RestStatus;
 import org.codelibs.fesen.opensearch.transport.client.Client;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -75,14 +74,12 @@ public class SettingsIndexCreationRaceTest {
 
     private static final int ROUNDS = 5;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SettingsIndexCreationRaceTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -92,15 +89,15 @@ public class SettingsIndexCreationRaceTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
     }
 
     @Test
     public void test_concurrentInitOnFreshCluster() throws Exception {
         for (int round = 1; round <= ROUNDS; round++) {
-            runner.admin().indices().prepareDelete("_all").execute().actionGet();
-            runner.refresh();
+            server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+            server.refresh();
 
             final CyclicBarrier barrier = new CyclicBarrier(THREADS);
             final ExecutorService executor = Executors.newFixedThreadPool(THREADS);
@@ -154,7 +151,7 @@ public class SettingsIndexCreationRaceTest {
                 .setWaitForActiveShards(ActiveShardCount.NONE)
                 .execute()
                 .actionGet();
-        try (final ShardStartingClient client = new ShardStartingClient(server.httpPort(), SETTINGS_INDEX)) {
+        try (final ShardStartingClient client = new ShardStartingClient(server.httpAddress(), SETTINGS_INDEX)) {
             SuggestSettings.builder().build(client, ID).init();
             assertTrue("the first get on " + SETTINGS_INDEX + " did not find its shard unavailable", client.unavailable.get());
         }
@@ -166,7 +163,7 @@ public class SettingsIndexCreationRaceTest {
         // another process has just created the settings index; the search engine reports a new index whose primary is
         // still initializing as yellow, so gets keep failing for a while after a yellow wait has returned
         SuggestSettings.builder().build(server.client(), ID).init();
-        try (final UnavailableClient client = new UnavailableClient(server.httpPort(), SETTINGS_INDEX, 3)) {
+        try (final UnavailableClient client = new UnavailableClient(server.httpAddress(), SETTINGS_INDEX, 3)) {
             SuggestSettings.builder().build(client, ID).init();
             assertEquals(0, client.remaining.get());
         }
@@ -174,7 +171,7 @@ public class SettingsIndexCreationRaceTest {
     }
 
     private static void assertInitSurvivesPreemptedCreate(final String index) throws Exception {
-        try (final PreemptingClient client = new PreemptingClient(server.httpPort(), index)) {
+        try (final PreemptingClient client = new PreemptingClient(server.httpAddress(), index)) {
             SuggestSettings.builder().build(client, ID).init();
             assertTrue("the create request for " + index + " was not intercepted", client.preempted.get());
         }
@@ -201,8 +198,8 @@ public class SettingsIndexCreationRaceTest {
 
         final AtomicBoolean preempted = new AtomicBoolean();
 
-        PreemptingClient(final int httpPort, final String index) {
-            super(clientSettings(httpPort), null);
+        PreemptingClient(final String httpAddress, final String index) {
+            super(clientSettings(httpAddress), null);
             this.index = index;
         }
 
@@ -230,8 +227,8 @@ public class SettingsIndexCreationRaceTest {
 
         final AtomicBoolean unavailable = new AtomicBoolean();
 
-        ShardStartingClient(final int httpPort, final String index) {
-            super(clientSettings(httpPort), null);
+        ShardStartingClient(final String httpAddress, final String index) {
+            super(clientSettings(httpAddress), null);
             this.index = index;
         }
 
@@ -270,8 +267,8 @@ public class SettingsIndexCreationRaceTest {
 
         final AtomicInteger remaining;
 
-        UnavailableClient(final int httpPort, final String index, final int failures) {
-            super(clientSettings(httpPort), null);
+        UnavailableClient(final String httpAddress, final String index, final int failures) {
+            super(clientSettings(httpAddress), null);
             this.index = index;
             remaining = new AtomicInteger(failures);
         }
@@ -291,7 +288,7 @@ public class SettingsIndexCreationRaceTest {
         }
     }
 
-    private static Settings clientSettings(final int httpPort) {
-        return Settings.builder().putList("http.hosts", "localhost:" + httpPort).put("http.socket_timeout", 60000).build();
+    private static Settings clientSettings(final String httpAddress) {
+        return Settings.builder().putList("http.hosts", httpAddress).put("http.socket_timeout", 60000).build();
     }
 }

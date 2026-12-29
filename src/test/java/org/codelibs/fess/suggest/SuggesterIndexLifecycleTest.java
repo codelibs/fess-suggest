@@ -24,20 +24,18 @@ import java.util.Locale;
 
 import org.codelibs.fess.suggest.constants.SuggestConstants;
 import org.codelibs.fess.suggest.entity.SuggestItem;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestName;
-import org.opensearch.action.admin.indices.get.GetIndexResponse;
+import org.codelibs.fesen.opensearch.action.admin.indices.get.GetIndexResponse;
 
 /**
  * Tests for Suggester index lifecycle operations including edge cases.
  * Covers: createIndexIfNothing, createNextIndex, switchIndex, removeDisableIndices
  */
 public class SuggesterIndexLifecycleTest {
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @Rule
@@ -45,9 +43,8 @@ public class SuggesterIndexLifecycleTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggesterIndexLifecycleTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -140,7 +137,8 @@ public class SuggesterIndexLifecycleTest {
         suggester.createNextIndex();
 
         // Verify we now have two indices
-        GetIndexResponse response = runner.admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
+        GetIndexResponse response =
+                server.client().admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
         assertEquals("Should have two indices", 2, response.getIndices().length);
     }
 
@@ -189,14 +187,16 @@ public class SuggesterIndexLifecycleTest {
         suggester.switchIndex();
 
         // Before cleanup
-        GetIndexResponse beforeRemove = runner.admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
+        GetIndexResponse beforeRemove =
+                server.client().admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
         assertTrue("Should have at least 2 indices before cleanup", beforeRemove.getIndices().length >= 2);
 
         // Remove orphaned indices
         suggester.removeDisableIndices();
 
         // After cleanup
-        GetIndexResponse afterRemove = runner.admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
+        GetIndexResponse afterRemove =
+                server.client().admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
         assertEquals("Should have only 1 index after cleanup", 1, afterRemove.getIndices().length);
     }
 
@@ -264,7 +264,8 @@ public class SuggesterIndexLifecycleTest {
         suggester.removeDisableIndices();
 
         // Verify only new index remains
-        GetIndexResponse indices = runner.admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
+        GetIndexResponse indices =
+                server.client().admin().indices().prepareGetIndex().addIndices(getIndexName() + "*").execute().actionGet();
         assertEquals("Should have only 1 index after cleanup", 1, indices.getIndices().length);
 
         // Data should still be accessible

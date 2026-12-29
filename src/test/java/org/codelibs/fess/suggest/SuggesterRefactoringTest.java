@@ -25,7 +25,6 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 import org.codelibs.fess.suggest.exception.SuggesterException;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -44,15 +43,13 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
  * - Index lifecycle with refactored methods
  */
 public class SuggesterRefactoringTest {
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
     static Client client;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggesterRefactoringTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         client = server.client();
     }
 
@@ -63,7 +60,7 @@ public class SuggesterRefactoringTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
     }
 
     /**

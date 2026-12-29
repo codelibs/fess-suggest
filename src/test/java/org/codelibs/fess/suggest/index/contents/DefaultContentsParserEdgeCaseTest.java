@@ -36,7 +36,6 @@ import org.codelibs.fess.suggest.index.contents.querylog.QueryLog;
 import org.codelibs.fess.suggest.normalizer.Normalizer;
 import org.codelibs.fess.suggest.normalizer.NormalizerChain;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -47,7 +46,6 @@ import org.junit.Test;
  */
 public class DefaultContentsParserEdgeCaseTest {
     static Suggester suggester;
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
     static SuggestAnalyzer analyzer;
     static ReadingConverter defaultReadingConverter;
@@ -59,9 +57,8 @@ public class DefaultContentsParserEdgeCaseTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("DefaultContentsParserEdgeCaseTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         suggester = Suggester.builder().build(server.client(), "DefaultContentsParserEdgeCaseTest");
         analyzer = suggester.settings().analyzer().new DefaultContentsAnalyzer();
         defaultReadingConverter = createDefaultReadingConverter();

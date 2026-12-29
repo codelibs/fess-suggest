@@ -20,7 +20,6 @@ import static org.junit.Assert.assertEquals;
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.util.SuggestUtil;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -28,14 +27,12 @@ import org.junit.Test;
 public class DefaultNormalizerTest {
     static Suggester suggester;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("DefaultNormalizerTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
 
         suggester = Suggester.builder().build(server.client(), "SuggesterTest");
     }

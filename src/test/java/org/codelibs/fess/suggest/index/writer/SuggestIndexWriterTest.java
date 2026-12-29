@@ -39,7 +39,6 @@ import org.codelibs.fess.suggest.constants.SuggestConstants;
 import org.codelibs.fess.suggest.entity.SuggestItem;
 import org.codelibs.fess.suggest.exception.SuggestIndexException;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -55,15 +54,13 @@ public class SuggestIndexWriterTest {
     private static final String TEST_ID = "SuggestIndexWriterTest";
 
     static Suggester suggester;
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
     static SuggestIndexWriter writer;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestIndexWriterTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         suggester = Suggester.builder().build(server.client(), TEST_ID);
         suggester.createIndexIfNothing();
         writer = new SuggestIndexWriter();
@@ -95,7 +92,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         GetResponse getResponse =
                 server.client().prepareGet().setIndex(suggester.getIndex()).setId(item.getId()).get(TimeValue.timeValueSeconds(30));
@@ -115,7 +112,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result1);
         assertFalse(result1.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         // Second write with update
         SuggestItem updatedItem = new SuggestItem(new String[] { "テスト" }, readings, new String[] { "content" }, 2, 0, -1,
@@ -126,7 +123,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result2);
         assertFalse(result2.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         GetResponse getResponse =
                 server.client().prepareGet().setIndex(suggester.getIndex()).setId(item.getId()).get(TimeValue.timeValueSeconds(30));
@@ -148,7 +145,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         for (SuggestItem item : items) {
             GetResponse getResponse =
@@ -173,7 +170,7 @@ public class SuggestIndexWriterTest {
                 new String[] { SuggestConstants.DEFAULT_ROLE }, null, SuggestItem.Kind.DOCUMENT);
 
         writer.write(server.client(), suggester.settings(), suggester.getIndex(), new SuggestItem[] { item }, false);
-        runner.refresh();
+        server.refresh();
 
         GetResponse getResponse1 =
                 server.client().prepareGet().setIndex(suggester.getIndex()).setId(item.getId()).get(TimeValue.timeValueSeconds(30));
@@ -184,7 +181,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         GetResponse getResponse2 =
                 server.client().prepareGet().setIndex(suggester.getIndex()).setId(item.getId()).get(TimeValue.timeValueSeconds(30));
@@ -210,7 +207,7 @@ public class SuggestIndexWriterTest {
         }
 
         writer.write(server.client(), suggester.settings(), suggester.getIndex(), items, false);
-        runner.refresh();
+        server.refresh();
 
         assertEquals(3, suggester.getAllWordsNum());
 
@@ -220,7 +217,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         assertEquals(2, suggester.getAllWordsNum());
     }
@@ -236,7 +233,7 @@ public class SuggestIndexWriterTest {
         }
 
         writer.write(server.client(), suggester.settings(), suggester.getIndex(), items, false);
-        runner.refresh();
+        server.refresh();
 
         assertEquals(3, suggester.getAllWordsNum());
 
@@ -246,7 +243,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         assertEquals(0, suggester.getAllWordsNum());
     }
@@ -309,7 +306,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         GetResponse getResponse =
                 server.client().prepareGet().setIndex(suggester.getIndex()).setId(item.getId()).get(TimeValue.timeValueSeconds(30));
@@ -325,7 +322,7 @@ public class SuggestIndexWriterTest {
 
         // First write without update
         writer.write(server.client(), suggester.settings(), suggester.getIndex(), new SuggestItem[] { item }, false);
-        runner.refresh();
+        server.refresh();
 
         // Second write with update=true
         SuggestItem updatedItem = new SuggestItem(new String[] { "テスト" }, readings, new String[] { "content" }, 3, 0, -1,
@@ -337,7 +334,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         // Verify the item was updated (should have merged frequencies)
         GetResponse getResponse =
@@ -360,7 +357,7 @@ public class SuggestIndexWriterTest {
         assertNotNull(result);
         assertFalse(result.hasFailure());
 
-        runner.refresh();
+        server.refresh();
 
         // Should create the item even though update=true
         GetResponse getResponse =

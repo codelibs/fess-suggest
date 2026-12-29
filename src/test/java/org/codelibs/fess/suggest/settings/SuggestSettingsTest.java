@@ -20,7 +20,6 @@ import static org.junit.Assert.assertNotSame;
 
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -32,14 +31,12 @@ public class SuggestSettingsTest {
 
     static SuggestSettings settings;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("ArraySettingsTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -49,8 +46,8 @@ public class SuggestSettingsTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         settings = Suggester.builder().build(server.client(), id).settings();
     }
 

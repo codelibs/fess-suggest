@@ -34,7 +34,6 @@ import org.codelibs.fess.suggest.entity.SuggestItem;
 import org.codelibs.fess.suggest.index.contents.querylog.QueryLog;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -45,7 +44,6 @@ import org.codelibs.fesen.opensearch.index.query.QueryBuilders;
 
 public class SuggestIndexerTest {
     static Suggester suggester;
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @Rule
@@ -53,9 +51,8 @@ public class SuggestIndexerTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestIndexerTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass

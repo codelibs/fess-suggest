@@ -26,7 +26,6 @@ import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.constants.SuggestConstants;
 import org.codelibs.fess.suggest.entity.SuggestItem;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -34,14 +33,12 @@ import org.junit.Test;
 
 public class SuggestRequestBuilderTest {
     static Suggester suggester;
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestRequestBuilderTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -51,8 +48,8 @@ public class SuggestRequestBuilderTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         suggester = Suggester.builder().build(server.client(), "SuggestRequestBuilderTest");
         suggester.createIndexIfNothing();
     }

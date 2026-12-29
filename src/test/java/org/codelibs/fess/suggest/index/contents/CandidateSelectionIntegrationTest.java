@@ -66,8 +66,8 @@ public class CandidateSelectionIntegrationTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("CandidateSelectionIntegrationTest");
-        server.runner().ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         final SuggestSettings settings = Suggester.builder().build(server.client(), "candidateSelectionTest").settings();
         addContentsAnalyzerMapping(settings, STANDARD_FIELD, "contents_analyzer_en");
         addContentsAnalyzerMapping(settings, KUROMOJI_FIELD, "contents_analyzer_ja");

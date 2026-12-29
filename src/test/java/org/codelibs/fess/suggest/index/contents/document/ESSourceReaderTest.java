@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -45,14 +44,12 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
 public class ESSourceReaderTest {
     static Suggester suggester;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("ESSourceReaderTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -62,8 +59,8 @@ public class ESSourceReaderTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         suggester = Suggester.builder().build(server.client(), "SuggesterTest");
         suggester.createIndexIfNothing();
     }
@@ -270,6 +267,6 @@ public class ESSourceReaderTest {
             bulkRequestBuilder.add(indexRequestBuilder);
         }
         bulkRequestBuilder.execute().actionGet();
-        runner.refresh();
+        server.refresh();
     }
 }

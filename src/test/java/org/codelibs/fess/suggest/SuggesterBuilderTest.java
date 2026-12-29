@@ -21,20 +21,17 @@ import java.util.List;
 import org.codelibs.fess.suggest.converter.ReadingConverter;
 import org.codelibs.fess.suggest.normalizer.Normalizer;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.codelibs.fesen.opensearch.core.common.Strings;
 
 import junit.framework.TestCase;
 
 public class SuggesterBuilderTest extends TestCase {
-    OpenSearchRunner runner;
     SuggestTestServer server;
 
     @Override
     public void setUp() throws Exception {
-        server = SuggestTestServer.start("ArraySettingsTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @Override

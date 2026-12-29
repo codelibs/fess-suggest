@@ -25,7 +25,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -45,7 +44,6 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
  */
 public class PitOperationHelperTest {
 
-    private static OpenSearchRunner runner;
     private static SuggestTestServer server;
     private static Client client;
     private static final String INDEX_NAME = "pit-test-index";
@@ -53,9 +51,8 @@ public class PitOperationHelperTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("PitOperationHelperTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         client = server.client();
     }
 
@@ -66,8 +63,8 @@ public class PitOperationHelperTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         suggester = Suggester.builder().build(client, "PitTest");
         suggester.createIndexIfNothing();
     }
@@ -88,7 +85,7 @@ public class PitOperationHelperTest {
     public void testSearch_singlePage() {
         createTestIndex();
         indexDocuments(5);
-        runner.refresh();
+        server.refresh();
 
         List<String> results = PitOperationHelper.search(client, suggester.settings(), INDEX_NAME, QueryBuilders.matchAllQuery(), 10, // page size larger than document count
                 (hit, accumulator) -> accumulator.add(hit.getId()));
@@ -101,7 +98,7 @@ public class PitOperationHelperTest {
     public void testSearch_multiplePages() {
         createTestIndex();
         indexDocuments(25);
-        runner.refresh();
+        server.refresh();
 
         List<String> results = PitOperationHelper.search(client, suggester.settings(), INDEX_NAME, QueryBuilders.matchAllQuery(), 10, // page size smaller than document count
                 (hit, accumulator) -> accumulator.add(hit.getId()));
@@ -121,7 +118,7 @@ public class PitOperationHelperTest {
             source.put("value", i);
             client.prepareIndex(INDEX_NAME).setSource(source, XContentType.JSON).execute().actionGet();
         }
-        runner.refresh();
+        server.refresh();
 
         // Use range query for reliable filtering on numeric field
         List<String> results = PitOperationHelper.search(client, suggester.settings(), INDEX_NAME, QueryBuilders.rangeQuery("value").lt(5),
@@ -142,7 +139,7 @@ public class PitOperationHelperTest {
             source.put("value", i * 10);
             client.prepareIndex(INDEX_NAME).setSource(source, XContentType.JSON).execute().actionGet();
         }
-        runner.refresh();
+        server.refresh();
 
         List<Map<String, Object>> results = PitOperationHelper.search(client, suggester.settings(), INDEX_NAME,
                 QueryBuilders.matchAllQuery(), 10, (hit, accumulator) -> accumulator.add(hit.getSourceAsMap()));
@@ -161,7 +158,7 @@ public class PitOperationHelperTest {
     public void testSearch_customAccumulator() {
         createTestIndex();
         indexDocuments(5);
-        runner.refresh();
+        server.refresh();
 
         // Use custom accumulator to sum values
         List<Integer> values = new ArrayList<>();
@@ -178,8 +175,8 @@ public class PitOperationHelperTest {
     }
 
     private void createTestIndex() {
-        if (!runner.indexExists(INDEX_NAME)) {
-            runner.admin().indices().prepareCreate(INDEX_NAME).execute().actionGet();
+        if (!server.client().admin().indices().prepareExists(INDEX_NAME).execute().actionGet().isExists()) {
+            server.client().admin().indices().prepareCreate(INDEX_NAME).execute().actionGet();
         }
     }
 

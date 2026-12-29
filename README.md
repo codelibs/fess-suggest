@@ -326,7 +326,8 @@ mvn javadoc:javadoc
 
 ### Testing
 
-The project uses JUnit 4 with embedded OpenSearch for integration testing:
+The project uses JUnit 4. Integration tests run against OpenSearch in a container started by
+Testcontainers, so a working Docker daemon is required:
 
 ```bash
 # Run all tests
