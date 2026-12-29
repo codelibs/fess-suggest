@@ -19,6 +19,7 @@ import static org.junit.Assert.assertEquals;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -163,6 +164,13 @@ public class DefaultContentsParserLanguageTest {
     public void test_languageAsEmptyList() throws Exception {
         for (final SuggestItem item : parseItems(new DefaultContentsParser(), stubWithPartOfSpeech(), List.of())) {
             assertEquals(0, item.getLanguages().length);
+        }
+    }
+
+    @Test
+    public void test_languageListWithNull() throws Exception {
+        for (final SuggestItem item : parseItems(new DefaultContentsParser(), stubWithPartOfSpeech(), Arrays.asList(null, "ko"))) {
+            assertEquals(List.of("ko"), List.of(item.getLanguages()));
         }
     }
 

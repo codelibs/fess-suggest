@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
@@ -966,7 +967,7 @@ public class DefaultContentsParser implements ContentsParser {
             return (String[]) value;
         }
         if (value instanceof List) {
-            return ((List<?>) value).stream().map(Object::toString).toArray(String[]::new);
+            return ((List<?>) value).stream().filter(Objects::nonNull).map(Object::toString).toArray(String[]::new);
         }
         if (value != null) {
             return new String[] { value.toString() };
