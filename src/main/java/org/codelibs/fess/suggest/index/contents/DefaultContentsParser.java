@@ -434,9 +434,7 @@ public class DefaultContentsParser implements ContentsParser {
         List<SuggestItem> items = null;
         final String[] tags = extractTags(tagFieldNames, tagFieldName -> getFieldValues(document, tagFieldName));
         final String[] roles = getFieldValues(document, roleFieldName);
-        // A document saved in the administration screen of Fess has its language as a list.
-        final String[] languages = getFieldValues(document, langFieldName);
-        final String lang = languages.length == 0 ? null : languages[0];
+        final String lang = getLanguage(document, langFieldName);
 
         for (final String field : fields) {
             final Object textObj = document.get(field);
@@ -967,13 +965,25 @@ public class DefaultContentsParser implements ContentsParser {
             return (String[]) value;
         }
         if (value instanceof List) {
-            return ((List<?>) value).stream().filter(Objects::nonNull).map(Object::toString).toArray(String[]::new);
+            return ((List<?>) value).stream().map(Object::toString).toArray(String[]::new);
         }
         if (value != null) {
             return new String[] { value.toString() };
         }
 
         return new String[0];
+    }
+
+    /**
+     * Returns the language of a document. A document saved in the administration screen of Fess has it as a list, of which the first
+     * value is taken. Unlike {@link #getFieldValues}, nulls are skipped here only: roles without them could be empty, which means guest.
+     */
+    private String getLanguage(final Map<String, Object> document, final String fieldName) {
+        final Object value = document.get(fieldName);
+        if (value instanceof final List<?> list) {
+            return list.stream().filter(Objects::nonNull).map(Object::toString).findFirst().orElse(null);
+        }
+        return value == null ? null : value.toString();
     }
 
     /**
