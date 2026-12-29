@@ -41,7 +41,6 @@ import org.codelibs.fesen.opensearch.common.settings.Settings;
 import org.codelibs.fesen.opensearch.core.action.ActionListener;
 import org.codelibs.fesen.opensearch.core.action.ActionResponse;
 import org.codelibs.fess.suggest.entity.SuggestItem;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -63,14 +62,12 @@ public class SuggestIndexCreationRaceTest {
 
     private static final int ROUNDS = 5;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestIndexCreationRaceTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -80,15 +77,15 @@ public class SuggestIndexCreationRaceTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
     }
 
     @Test
     public void test_concurrentCreateIndexIfNothingOnFreshCluster() throws Exception {
         for (int round = 1; round <= ROUNDS; round++) {
-            runner.admin().indices().prepareDelete("_all").execute().actionGet();
-            runner.refresh();
+            server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+            server.refresh();
 
             final List<Suggester> suggesters = new ArrayList<>();
             for (int i = 0; i < THREADS; i++) {
@@ -126,7 +123,7 @@ public class SuggestIndexCreationRaceTest {
     @Test
     public void test_writeAliasTakenByAnotherProcess() throws Exception {
         // another process created its own index a moment earlier under a different timestamp
-        try (final PreemptingClient client = new PreemptingClient(server.httpPort(), true)) {
+        try (final PreemptingClient client = new PreemptingClient(server.httpAddress(), true)) {
             final Suggester suggester = Suggester.builder().build(client, ID);
             assertFalse(suggester.createIndexIfNothing());
             assertTrue("the create request for the suggest index was not intercepted", client.preempted.get());
@@ -137,7 +134,7 @@ public class SuggestIndexCreationRaceTest {
     @Test
     public void test_sameIndexNameCreatedByAnotherProcess() throws Exception {
         // another process generated the same timestamped index name
-        try (final PreemptingClient client = new PreemptingClient(server.httpPort(), false)) {
+        try (final PreemptingClient client = new PreemptingClient(server.httpAddress(), false)) {
             final Suggester suggester = Suggester.builder().build(client, ID);
             assertFalse(suggester.createIndexIfNothing());
             assertTrue("the create request for the suggest index was not intercepted", client.preempted.get());
@@ -209,8 +206,8 @@ public class SuggestIndexCreationRaceTest {
 
         final AtomicBoolean preempted = new AtomicBoolean();
 
-        PreemptingClient(final int httpPort, final boolean otherName) {
-            super(Settings.builder().putList("http.hosts", "localhost:" + httpPort).put("http.socket_timeout", 60000).build(), null);
+        PreemptingClient(final String httpAddress, final boolean otherName) {
+            super(Settings.builder().putList("http.hosts", httpAddress).put("http.socket_timeout", 60000).build(), null);
             this.otherName = otherName;
         }
 

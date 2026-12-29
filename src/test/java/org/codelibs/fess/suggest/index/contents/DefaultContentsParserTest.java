@@ -35,7 +35,6 @@ import org.codelibs.fess.suggest.index.contents.querylog.QueryLog;
 import org.codelibs.fess.suggest.normalizer.Normalizer;
 import org.codelibs.fess.suggest.normalizer.NormalizerChain;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -43,7 +42,6 @@ import org.junit.Test;
 
 public class DefaultContentsParserTest {
     static Suggester suggester;
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
     DefaultContentsParser defaultContentsParser = new DefaultContentsParser();
     String[] supportedFields = new String[] { "content", "title" };
@@ -52,9 +50,8 @@ public class DefaultContentsParserTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("DefaultContentsParserTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -66,8 +63,8 @@ public class DefaultContentsParserTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         suggester = Suggester.builder().build(server.client(), "DefaultContentsParserTest");
         suggester.createIndexIfNothing();
     }

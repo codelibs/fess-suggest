@@ -75,8 +75,8 @@ public class CompoundWordIntegrationTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("CompoundWordIntegrationTest");
-        server.runner().ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         settings = Suggester.builder().build(server.client(), "compoundWordTest").settings();
         analyzer = SuggestUtil.createDefaultAnalyzer(server.client(), settings);
     }

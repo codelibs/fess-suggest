@@ -30,7 +30,6 @@ import org.codelibs.fess.suggest.index.SuggestIndexResponse;
 import org.codelibs.fesen.opensearch.action.admin.indices.alias.Alias;
 import org.codelibs.fesen.opensearch.cluster.metadata.AliasMetadata;
 import org.codelibs.fesen.opensearch.common.xcontent.XContentType;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -52,14 +51,12 @@ public class SuggestUpdateAliasRepairTest {
 
     private static final String LEGACY_INDEX = SEARCH_ALIAS + ".20250101000000000";
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggestUpdateAliasRepairTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -69,8 +66,8 @@ public class SuggestUpdateAliasRepairTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
     }
 
     @Test
@@ -132,7 +129,7 @@ public class SuggestUpdateAliasRepairTest {
                 .addAlias(new Alias(UPDATE_ALIAS).writeIndex(writeIndex))
                 .execute()
                 .actionGet();
-        runner.ensureYellow(LEGACY_INDEX);
+        server.ensureYellow(LEGACY_INDEX);
     }
 
     private static AliasMetadata getAlias(final String alias) {

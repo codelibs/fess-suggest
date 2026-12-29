@@ -152,27 +152,24 @@ mvn clean jacoco:prepare-agent test jacoco:report  # Generate coverage report
 
 ### Test Framework
 
-JUnit 4 with opensearch-runner (embedded instance)
+JUnit 4 against OpenSearch in a container (Testcontainers). Docker is required.
 
 ### Standard Test Setup
+
+`SuggestTestServer` starts one `ghcr.io/codelibs/fess-opensearch` container per test run and deletes
+all indices on each `start()`. Keep its image tag in step with `opensearch.version` of fess-parent.
+The tests do not depend on `opensearch-runner` or any `org.opensearch` artifact; keep it that way.
 
 ```java
 @BeforeClass
 public static void beforeClass() {
-    runner = new OpenSearchRunner();
-    runner.build(newConfigs().clusterName("TestCluster").numOfNode(1));
-    client = runner.client();
-}
-
-@Before
-public void before() {
-    runner.admin().indices().prepareDelete("_all").execute().actionGet();
+    server = SuggestTestServer.start();
+    client = server.client();
 }
 
 @AfterClass
 public static void afterClass() {
-    runner.close();
-    runner.clean();
+    server.close();
 }
 ```
 
@@ -181,7 +178,7 @@ public static void afterClass() {
 - Minimize `Thread.sleep()` - use only when absolutely necessary
 - For timestamp tests: use minimal delays (50-100ms)
 - Clean only test-specific indices (not `_all` unless needed)
-- Use `runner.refresh()` after index operations
+- Use `server.refresh()` after index operations
 - Test with realistic multilingual content
 
 ### Key Test Classes

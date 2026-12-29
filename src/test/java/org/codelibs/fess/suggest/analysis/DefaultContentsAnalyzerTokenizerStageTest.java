@@ -55,8 +55,8 @@ public class DefaultContentsAnalyzerTokenizerStageTest {
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("DefaultContentsAnalyzerTokenizerStageTest");
-        server.runner().ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         settings = Suggester.builder().build(server.client(), "tokenizerStageTest").settings();
         analyzer = SuggestUtil.createDefaultAnalyzer(server.client(), settings);
     }

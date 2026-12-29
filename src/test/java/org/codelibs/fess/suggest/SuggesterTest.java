@@ -42,7 +42,6 @@ import org.codelibs.fess.suggest.request.popularwords.PopularWordsResponse;
 import org.codelibs.fess.suggest.request.suggest.SuggestResponse;
 import org.codelibs.fess.suggest.settings.AnalyzerSettings;
 import org.codelibs.fess.suggest.settings.SuggestSettings;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -57,14 +56,12 @@ import org.codelibs.fesen.opensearch.transport.client.Client;
 public class SuggesterTest {
     static Suggester suggester;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("SuggesterTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
         suggester = Suggester.builder().build(server.client(), "SuggesterTest");
         suggester.createIndexIfNothing();
     }
@@ -406,7 +403,7 @@ public class SuggesterTest {
             bulkRequestBuilder.add(indexRequestBuilder);
         }
         bulkRequestBuilder.execute().actionGet();
-        runner.refresh();
+        server.refresh();
 
         CountDownLatch latch = new CountDownLatch(1);
         AtomicInteger numObInputDoc = new AtomicInteger(0);

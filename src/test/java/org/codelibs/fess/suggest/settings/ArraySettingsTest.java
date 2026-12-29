@@ -23,7 +23,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.codelibs.fess.suggest.Suggester;
 import org.codelibs.fess.suggest.SuggestTestServer;
-import org.codelibs.opensearch.runner.OpenSearchRunner;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -45,14 +44,12 @@ public class ArraySettingsTest {
 
     static SuggestSettings settings;
 
-    static OpenSearchRunner runner;
     static SuggestTestServer server;
 
     @BeforeClass
     public static void beforeClass() throws Exception {
-        server = SuggestTestServer.start("ArraySettingsTest");
-        runner = server.runner();
-        runner.ensureYellow();
+        server = SuggestTestServer.start();
+        server.ensureYellow();
     }
 
     @AfterClass
@@ -62,8 +59,8 @@ public class ArraySettingsTest {
 
     @Before
     public void before() throws Exception {
-        runner.admin().indices().prepareDelete("_all").execute().actionGet();
-        runner.refresh();
+        server.client().admin().indices().prepareDelete("_all").execute().actionGet();
+        server.refresh();
         settings = Suggester.builder().build(server.client(), id).settings();
     }
 
@@ -118,7 +115,7 @@ public class ArraySettingsTest {
         settings.array().add(key, value);
         final String actualIndex = settings.array().arraySettingsIndexName + "." + id.toLowerCase(Locale.ENGLISH);
 
-        try (PitFailingOnceClient client = new PitFailingOnceClient(server.httpPort(), actualIndex, 1)) {
+        try (PitFailingOnceClient client = new PitFailingOnceClient(server.httpAddress(), actualIndex, 1)) {
             final SuggestSettings interceptedSettings = SuggestSettings.builder().build(client, id);
             assertArrayEquals(new String[] { value }, interceptedSettings.array().get(key));
             assertEquals(0, client.remainingFailures.get());
@@ -134,8 +131,8 @@ public class ArraySettingsTest {
 
         final AtomicInteger remainingFailures;
 
-        PitFailingOnceClient(final int httpPort, final String index, final int failures) {
-            super(clientSettings(httpPort), null);
+        PitFailingOnceClient(final String httpAddress, final String index, final int failures) {
+            super(clientSettings(httpAddress), null);
             this.index = index;
             remainingFailures = new AtomicInteger(failures);
         }
@@ -155,7 +152,7 @@ public class ArraySettingsTest {
         }
     }
 
-    private static Settings clientSettings(final int httpPort) {
-        return Settings.builder().putList("http.hosts", "localhost:" + httpPort).put("http.socket_timeout", 60000).build();
+    private static Settings clientSettings(final String httpAddress) {
+        return Settings.builder().putList("http.hosts", httpAddress).put("http.socket_timeout", 60000).build();
     }
 }
