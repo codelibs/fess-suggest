@@ -19,6 +19,7 @@ import static org.junit.Assert.assertEquals;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +147,33 @@ public class DefaultContentsParserLanguageTest {
         }
     }
 
+    // ---- A document whose language field is a list, as one saved in the administration screen ----
+
+    @Test
+    public void test_languageAsList() throws Exception {
+        final List<SuggestItem> items = parseItems(new DefaultContentsParser(), stubWithPartOfSpeech(), List.of("ko"));
+
+        assertEquals(parse(new DefaultContentsParser(), stubWithPartOfSpeech(), "ko"),
+                items.stream().map(SuggestItem::getText).collect(Collectors.toList()));
+        for (final SuggestItem item : items) {
+            assertEquals(List.of("ko"), List.of(item.getLanguages()));
+        }
+    }
+
+    @Test
+    public void test_languageAsEmptyList() throws Exception {
+        for (final SuggestItem item : parseItems(new DefaultContentsParser(), stubWithPartOfSpeech(), List.of())) {
+            assertEquals(0, item.getLanguages().length);
+        }
+    }
+
+    @Test
+    public void test_languageListWithNull() throws Exception {
+        for (final SuggestItem item : parseItems(new DefaultContentsParser(), stubWithPartOfSpeech(), Arrays.asList(null, "ko"))) {
+            assertEquals(List.of("ko"), List.of(item.getLanguages()));
+        }
+    }
+
     // ---- Analyzers that cannot give the tokenizer stage ----
 
     @Test
@@ -224,6 +252,10 @@ public class DefaultContentsParserLanguageTest {
 
     private static List<String> parse(final DefaultContentsParser parser, final SuggestAnalyzer analyzer, final String lang)
             throws IOException {
+        return parseItems(parser, analyzer, lang).stream().map(SuggestItem::getText).collect(Collectors.toList());
+    }
+
+    private static List<SuggestItem> parseItems(final DefaultContentsParser parser, final SuggestAnalyzer analyzer, final Object lang) {
         final Map<String, Object> document = new HashMap<>();
         document.put("content", "text");
         if (lang != null) {
@@ -239,12 +271,8 @@ public class DefaultContentsParserLanguageTest {
                 return new ArrayList<>(List.of(text));
             }
         };
-        return parser
-                .parseDocument(document, new String[] { "content" }, new String[] { "label" }, "role", "lang", converter, converter,
-                        new NormalizerChain(), analyzer)
-                .stream()
-                .map(SuggestItem::getText)
-                .collect(Collectors.toList());
+        return parser.parseDocument(document, new String[] { "content" }, new String[] { "label" }, "role", "lang", converter, converter,
+                new NormalizerChain(), analyzer);
     }
 
     /** Returns the words for every text, and records the requests. */

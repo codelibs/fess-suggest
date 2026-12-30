@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
@@ -433,6 +434,7 @@ public class DefaultContentsParser implements ContentsParser {
         List<SuggestItem> items = null;
         final String[] tags = extractTags(tagFieldNames, tagFieldName -> getFieldValues(document, tagFieldName));
         final String[] roles = getFieldValues(document, roleFieldName);
+        final String lang = getLanguage(document, langFieldName);
 
         for (final String field : fields) {
             final Object textObj = document.get(field);
@@ -440,7 +442,6 @@ public class DefaultContentsParser implements ContentsParser {
                 continue;
             }
             final String text = textObj.toString();
-            final String lang = document.get(langFieldName) == null ? null : document.get(langFieldName).toString();
             final SuggestionCandidateProcessor candidateProcessor = candidateProcessorSelector.select(lang);
 
             // The chunk of each token is needed to match it with the tokenizer stage of the same chunk.
@@ -971,6 +972,18 @@ public class DefaultContentsParser implements ContentsParser {
         }
 
         return new String[0];
+    }
+
+    /**
+     * Returns the language of a document. A document saved in the administration screen of Fess has it as a list, of which the first
+     * value is taken. Unlike {@link #getFieldValues}, nulls are skipped here only: roles without them could be empty, which means guest.
+     */
+    private String getLanguage(final Map<String, Object> document, final String fieldName) {
+        final Object value = document.get(fieldName);
+        if (value instanceof final List<?> list) {
+            return list.stream().filter(Objects::nonNull).map(Object::toString).findFirst().orElse(null);
+        }
+        return value == null ? null : value.toString();
     }
 
     /**
